@@ -44,8 +44,13 @@ deliberately excluded from `sitemap.xml`, so this site never lists a URL whose c
 elsewhere.
 
 ```bash
-python3 site/build.py --sync-legal   # re-fetch both documents into site/legal_cache/
+python3 site/build.py --sync-legal    # re-fetch both documents into site/legal_cache/
+python3 site/build.py --check-legal   # exit 1 if a cached copy's version is older than the hub's
 ```
+
+`--check-legal` reaches the network, so it is not part of an ordinary build; run it before a
+deploy. `--sync-legal` refuses to replace a newer cached copy with an older one, and fails if any
+link into `/rpsmafia/` (which does not exist on this site) is left unrewritten.
 
 The fetched fragments are committed under `site/legal_cache/`, so an ordinary build needs no
 network and any change to the mirrored text shows up in a diff for review. Run the sync after a

@@ -16,13 +16,15 @@ NAME = "RPS Mafia"
 
 # --------------------------------------------------------------------------------------------
 # Roles — production set. `night` is what the role does after dark, `day` what it brings to the
-# argument, `quirk` the one thing about it people get wrong elsewhere.
+# argument, `quirk` the one thing about it people get wrong elsewhere. `subject` is how a sentence
+# names the role ("What does the Godfather do?"), since not every name takes "the".
 # --------------------------------------------------------------------------------------------
 
 ROLES = [
     {
         "slug": "godfather",
         "name": "Godfather",
+        "subject": "the Godfather",
         "team": "mafia",
         "tagline": "Holds the trigger, reads as innocent, and shrugs off the bullet.",
         "counts": "In every game, at every size from five to twelve.",
@@ -51,6 +53,7 @@ ROLES = [
     {
         "slug": "mafia",
         "name": "Mafia",
+        "subject": "a Mafioso",
         "team": "mafia",
         "tagline": "The other killer at the table, and the Godfather's successor.",
         "counts": "One from six players, two from eight.",
@@ -74,6 +77,7 @@ ROLES = [
     {
         "slug": "dr-lecter",
         "name": "Dr. Lecter",
+        "subject": "Dr. Lecter",
         "team": "mafia",
         "tagline": "The mafia's own medic. Twelve-player games only.",
         "counts": "Only at twelve players, where the mafia team is four.",
@@ -95,6 +99,7 @@ ROLES = [
     {
         "slug": "doctor",
         "name": "Doctor",
+        "subject": "the Doctor",
         "team": "town",
         "tagline": "The only reason anyone survives the night.",
         "counts": "In every game, at every size from five to twelve.",
@@ -117,6 +122,7 @@ ROLES = [
     {
         "slug": "detective",
         "name": "Detective",
+        "subject": "the Detective",
         "team": "town",
         "tagline": "One question a night, and a lie waiting in the answers.",
         "counts": "From six players upward.",
@@ -141,6 +147,7 @@ ROLES = [
     {
         "slug": "sniper",
         "name": "Sniper",
+        "subject": "the Sniper",
         "team": "town",
         "tagline": "A gun the town can point at its own foot.",
         "counts": "From seven players upward.",
@@ -163,6 +170,7 @@ ROLES = [
     {
         "slug": "die-hard",
         "name": "Die-hard",
+        "subject": "the Die-hard",
         "team": "town",
         "tagline": "One extra life, spent on whatever comes first.",
         "counts": "At six players, and again from nine through twelve.",
@@ -184,6 +192,7 @@ ROLES = [
     {
         "slug": "citizen",
         "name": "Citizen",
+        "subject": "a Citizen",
         "team": "town",
         "tagline": "No power, no information, and the hardest job at the table.",
         "counts": "Between one and four of them, depending on the size of the game.",
