@@ -3,6 +3,8 @@
 
     python3 site/build.py            # write every page
     python3 site/build.py --check    # report what would change, write nothing (exit 1 if stale)
+    python3 site/build.py --sync-legal    # re-fetch the legal documents, then build
+    python3 site/build.py --check-legal   # exit 1 if a legal copy is older than the hub's
 
 Output lands in the repository root, which is what GitHub Pages serves. Source is this file plus
 site/content.py — edit those, never the generated HTML.
@@ -1495,6 +1497,52 @@ LEGAL = {
 CACHE = Path(__file__).resolve().parent / "legal_cache"
 ARTICLE_RE = re.compile(
     r'<article\s+class="legal-document current-document"[\s\S]*?</article>', re.I)
+VERSION_RE = re.compile(r'Version:\s*<time datetime="(\d{4}-\d{2}-\d{2})"', re.I)
+
+
+def legal_version(html_text: str, where: str) -> str:
+    """The document's version date (YYYY-MM-DD), read from its version badge."""
+    m = VERSION_RE.search(html_text)
+    if not m:
+        raise SystemExit(f"no 'Version: <time datetime=…>' in {where}")
+    return m.group(1)
+
+
+def fetch_legal(meta: dict) -> str:
+    """The current document's <article> from the hub. Fails loudly rather than return nothing."""
+    import urllib.request
+
+    req = urllib.request.Request(meta["source"], headers={"User-Agent": "rpsociety.app build"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        if r.status != 200:
+            raise SystemExit(f"legal: {meta['source']} returned {r.status}")
+        html_text = r.read().decode("utf-8")
+    m = ARTICLE_RE.search(html_text)
+    if not m:
+        # Fail loudly. A silently empty legal page is worse than a failed build.
+        raise SystemExit(f"legal: no current-document article at {meta['source']}")
+    return m.group(0)
+
+
+def check_legal() -> int:
+    """Compare the cached copies' versions with the hub's. Exit status 1 if a copy is behind.
+
+    This reaches the network, so it is a separate flag (--check-legal) and not part of an
+    ordinary build; --sync-legal runs it implicitly by fetching the current text.
+    """
+    stale = 0
+    for kind, meta in LEGAL.items():
+        cached = CACHE / f"{kind}.html"
+        have = legal_version(cached.read_text(encoding="utf-8"), str(cached)) \
+            if cached.exists() else "none"
+        hub = legal_version(fetch_legal(meta), meta["source"])
+        if have == "none" or have < hub:
+            stale += 1
+            print(f"  {kind}: cached copy is {have}, the hub publishes {hub} — "
+                  f"run: python3 site/build.py --sync-legal")
+        else:
+            print(f"  {kind}: {have} (current)")
+    return 1 if stale else 0
 
 
 def sync_legal() -> None:
@@ -1503,38 +1551,36 @@ def sync_legal() -> None:
     The cache is committed, so the mirrored text is reviewable in a diff and an ordinary build
     needs no network. Run this when a policy is republished; the build itself never fetches.
     """
-    import urllib.request
-
     CACHE.mkdir(parents=True, exist_ok=True)
     for kind, meta in LEGAL.items():
-        req = urllib.request.Request(meta["source"],
-                                     headers={"User-Agent": "rpsociety.app build"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            if r.status != 200:
-                raise SystemExit(f"sync_legal: {meta['source']} returned {r.status}")
-            html_text = r.read().decode("utf-8")
+        body = fetch_legal(meta)
+        cached = CACHE / f"{kind}.html"
+        if cached.exists():
+            # Never replace a newer copy with an older one (a stale hub cache, a rollback).
+            have = legal_version(cached.read_text(encoding="utf-8"), str(cached))
+            got = legal_version(body, meta["source"])
+            if got < have:
+                raise SystemExit(f"sync_legal: {meta['source']} serves {got}, older than the "
+                                 f"cached {have}; not overwriting")
 
-        m = ARTICLE_RE.search(html_text)
-        if not m:
-            # Fail loudly. A silently empty legal page is worse than a failed build.
-            raise SystemExit(f"sync_legal: no current-document article at {meta['source']}")
-
-        body = m.group(0)
         # Defence in depth: the mirrored fragment must carry no behaviour of its own.
         body = re.sub(r"<script[\s\S]*?</script>", "", body, flags=re.I)
         body = re.sub(r'\son\w+="[^"]*"', "", body, flags=re.I)
-        # Point cross-references at this site's own copies...
-        body = body.replace("https://legal.neuera.app/rpsmafia/privacy/", "/privacy/")
-        body = body.replace("https://legal.neuera.app/rpsmafia/terms/", "/terms/")
-        body = body.replace('href="/rpsmafia/privacy/"', 'href="/privacy/"')
-        body = body.replace('href="/rpsmafia/terms/"', 'href="/terms/"')
+        # Point cross-references at this site's own copies, keeping any #fragment...
+        body = re.sub(r'https://legal\.neuera\.app/rpsmafia/(privacy|terms)/(?=[#"])', r"/\1/", body)
+        body = re.sub(r'href="/rpsmafia/(privacy|terms)/(?=[#"])', r'href="/\1/', body)
         # ...but keep the version history on the hub, which is the only place it exists.
         body = body.replace('href="./archive.html"',
                             f'href="{meta["source"]}archive.html"')
         # Relative links to other parts of the legal site would 404 here.
         body = body.replace('href="/data/"', 'href="https://legal.neuera.app/data/"')
 
-        (CACHE / f"{kind}.html").write_text(body, encoding="utf-8")
+        # Anything still pointing into /rpsmafia/ on this host would 404 here.
+        left = re.findall(r'href="/rpsmafia/[^"]*"', body)
+        if left:
+            raise SystemExit(f"sync_legal: unrewritten hub links in {kind}: {sorted(set(left))}")
+
+        cached.write_text(body, encoding="utf-8")
         print(f"  synced {kind} from {meta['source']} ({len(body):,} bytes)")
 
 
@@ -1681,6 +1727,8 @@ def check_css(css: str) -> None:
 
 
 def main() -> int:
+    if "--check-legal" in sys.argv:
+        return check_legal()
     if "--sync-legal" in sys.argv:
         sync_legal()
     check_css(CSS)
