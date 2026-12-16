@@ -83,8 +83,20 @@
   }
   // Group-written text can be in any script, so it sets its own direction.
   function txt(s) { return '<bdi dir="auto">' + esc(s) + "</bdi>"; }
+  // White or black, whichever reads better on a role's colour. One of the two always reaches
+  // 4.5:1, for any colour a group picks; white alone fell short on several of the palette's.
+  function inkOn(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return "#fff";
+    var l = [0, 2, 4].map(function (i) {
+      var c = parseInt(m[1].substr(i, 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    var lum = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+    return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? "#fff" : "#000";
+  }
   function pill(r, count) {
-    return '<span class="rt-pill" style="background:' + r.color + '">' + txt(r.name) + (count > 1 ? " ×" + count : "") + "</span>";
+    return '<span class="rt-pill" style="background:' + r.color + ";color:" + inkOn(r.color) + '">' + txt(r.name) + (count > 1 ? " ×" + count : "") + "</span>";
   }
   function sideTag(side) { return '<span class="rt-side rt-side-' + side + '">' + D.SIDE_NAMES[side] + "</span>"; }
 
