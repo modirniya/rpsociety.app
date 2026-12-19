@@ -209,7 +209,7 @@ def layout(*, path: str, title: str, description: str, body: str,
       <a href="https://legal.neuera.app/rpsmafia/">Version history</a>
     </div>
   </div>
-  <p class="copyright">© 2026 Roleplay Society · <a href="{C.PLAY}">play.rpsociety.app</a></p>
+  <p class="copyright">© 2026 NeuEra Apps LLC · <a href="{C.PLAY}">play.rpsociety.app</a></p>
 </footer>
 </body>
 </html>
@@ -644,7 +644,7 @@ def build_home() -> None:
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD",
                    "availability": "https://schema.org/InStock"},
         "image": f"{C.SITE}/assets/og-image.png",
-        "publisher": {"@type": "Organization", "name": "NeuEra Apps LLC", "url": "https://neuera.app"},
+        "publisher": {"@id": "https://legal.neuera.app/#organization"},
         "inLanguage": "en",
     }
     # Identity for the knowledge graph. Unlike FAQPage and HowTo — whose rich results Google
@@ -653,8 +653,10 @@ def build_home() -> None:
     org_ld = {
         "@context": "https://schema.org",
         "@type": "Organization",
+        "@id": "https://legal.neuera.app/#organization",
         "name": "NeuEra Apps LLC",
-        "url": "https://neuera.app",
+        # neuera.app does not answer over HTTPS; the legal hub is the company's working address.
+        "url": "https://legal.neuera.app/",
         "logo": f"{C.SITE}/assets/icon-512.png",
         "email": "hello@neuera.app",
         "brand": {
@@ -669,13 +671,21 @@ def build_home() -> None:
              "url": "https://legal.neuera.app/rpsmafia/terms/"},
         ],
     }
+    site_ld = {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": C.NAME,
+        "url": C.SITE + "/",
+        "publisher": {"@id": "https://legal.neuera.app/#organization"},
+        "inLanguage": "en",
+    }
     write("index.html", layout(
         path="/",
         title="Play Mafia Online Free — Voice Chat, No Download | RPS Mafia",
         description="Free online Mafia with voice built in. 5 to 12 players, straight in your "
                     "browser — no app, no Discord call, no narrator. Join a game night if you "
                     "have no group.",
-        body=body, ld=[game_ld, org_ld, faq_ld(C.FAQ_HOME)], priority="1.0",
+        body=body, ld=[site_ld, game_ld, org_ld, faq_ld(C.FAQ_HOME)], priority="1.0",
     ))
 
 
