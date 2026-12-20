@@ -204,6 +204,7 @@ def layout(*, path: str, title: str, description: str, body: str,
     </div>
     <div>
       <p class="foot-h">Legal</p>
+      <a href="/about/">About</a>
       <a href="/privacy/">Privacy Policy</a>
       <a href="/terms/">Terms of Use</a>
       <a href="https://legal.neuera.app/rpsmafia/">Version history</a>
@@ -1337,6 +1338,61 @@ def build_glossary() -> None:
     ))
 
 
+def build_about() -> None:
+    body = f"""
+<section class="hero">
+  <p class="eyebrow">About</p>
+  <h1>About RPS Mafia</h1>
+  <p class="lede">RPS Mafia is free online Mafia with voice built in, for five to twelve players,
+  played in the browser on a phone or a computer.</p>
+</section>
+
+<section>
+  <h2>What it is</h2>
+  <p>Mafia is a social deduction game: a hidden team of killers sits among the town, and the town
+  has to argue its way to them before it is outnumbered. In RPS Mafia the server runs the table. It
+  deals the roles, narrates the night, decides who may speak and when, and tells each player only
+  what they are entitled to know, so nobody has to sit out as the moderator.</p>
+  <p>There is nothing to install and nothing to buy, and no advantage anyone can pay for. The game
+  is in early access: it is real and playable, but features change and a scheduled game night does
+  not always fill.</p>
+</section>
+
+<section>
+  <h2>Who it is for</h2>
+  <p>Groups who want to play Mafia together without setting up a separate call, and players with no
+  group at all, who can reserve a seat at a <a href="/game-nights/">game night</a> and be matched
+  into a full table in their language. Players need to be 13 or over. New to the game? Start with
+  <a href="/how-to-play/">how to play</a>.</p>
+</section>
+
+<section>
+  <h2>Who makes it</h2>
+  <p>RPS Mafia is made by <a href="https://legal.neuera.app/">NeuEra Apps LLC</a>, a small US
+  company. Its <a href="/privacy/">Privacy Policy</a> and <a href="/terms/">Terms of Use</a> are
+  published on the company's legal site.</p>
+  <p>Questions or feedback: <a href="mailto:hello@neuera.app">hello@neuera.app</a>.</p>
+</section>
+"""
+    about_ld = {
+        "@context": "https://schema.org",
+        "@type": "AboutPage",
+        "name": "About RPS Mafia",
+        "url": C.SITE + "/about/",
+        "about": {"@type": "VideoGame", "name": C.NAME, "url": C.SITE},
+        "publisher": {"@id": "https://legal.neuera.app/#organization"},
+        "inLanguage": "en",
+    }
+    write("about/index.html", layout(
+        path="/about/",
+        title="About RPS Mafia — Who Makes It | RPS Mafia",
+        description="What RPS Mafia is, who it is for, and who makes it: free browser Mafia with "
+                    "voice built in, from NeuEra Apps LLC, a small US company.",
+        body=body, trail=[("/", "Home"), ("", "About")],
+        ld=[about_ld], priority="0.5",
+    ))
+
+
 JS_VERSION = ""  # set by build_tool_assets(); cache-busts the scripts and the service worker
 
 
@@ -1878,6 +1934,7 @@ def main() -> int:
     build_setups()
     build_game_nights()
     build_glossary()
+    build_about()
     build_generator()
     build_vs()
     build_legal()
