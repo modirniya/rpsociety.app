@@ -16,7 +16,7 @@ python3 site/build.py            # regenerate every page
 python3 site/build.py --check    # report drift, write nothing (exit 1 if stale)
 ```
 
-That produces 25 pages, `sitemap.xml` and `robots.txt`. There is no build dependency beyond the
+That produces 26 pages, `sitemap.xml` and `robots.txt`. There is no build dependency beyond the
 Python standard library, and no framework — the site is a few dozen static documents, which is the
 cheapest way to keep it fast and crawlable.
 
