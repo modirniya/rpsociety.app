@@ -189,3 +189,26 @@ test("a role edited before this setting existed keeps the game's own answer", ()
   assert.equal(D.byId(D.catalog({ overrides: { doctor: { name: "Medic", side: "town" } } }), "doctor").wakes, "night");
   assert.equal(D.byId(D.catalog(), "citizen").wakes, "never");
 });
+
+test("Werewolf has its own roles, side names and suggested table at every size", () => {
+  for (let n = D.MIN; n <= D.MAX; n++) {
+    const c = D.suggested(n, "werewolf");
+    assert.equal(D.total(c), n, `size ${n}`);
+    assert.ok(Object.values(c).every((v) => v >= 0));
+    const sd = D.sides(c, D.catalog(null, "werewolf"));
+    assert.ok(sd.mafia >= 1 && sd.mafia < sd.town, `size ${n}: ${JSON.stringify(sd)}`);
+  }
+  const list = D.catalog({ roles: [{ id: "cx", name: "Alpha", side: "mafia" }] }, "werewolf");
+  assert.equal(D.byId(list, "w_werewolf").sideName, "Werewolves");
+  assert.equal(D.byId(list, "cx").sideName, "Werewolves");
+  assert.equal(D.byId(list, "godfather"), null, "the two games do not mix");
+  assert.equal(D.byId(D.catalog(), "w_seer"), null);
+  assert.deepEqual(D.fitWithCitizens({ w_werewolf: 2, w_villager: 1 }, 6, "werewolf"), { w_werewolf: 2, w_villager: 4 });
+
+  const ps = D.deal(["A", "B", "C", "D", "E", "F"], { w_werewolf: 2, cx: 1, w_mason: 2, w_cupid: 1 }, list);
+  for (const p of ps) assert.equal(D.unpackCard(D.packCard(ps, p, 0)).card.sideName, p.card.sideName, p.card.name);
+  assert.deepEqual(D.nightSteps(ps, 1, []).map((s) => s.key), ["close", "w_cupid", "w_mason", "team", "open"]);
+  assert.match(D.nightSteps(ps, 2, [])[1].line, /^Werewolves, open your eyes/);
+  const mason = ps.find((p) => p.card.id === "w_mason");
+  assert.deepEqual(D.teammates(ps, mason).map((q) => q.card.id), ["w_mason"]);
+});

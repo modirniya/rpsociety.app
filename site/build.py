@@ -134,7 +134,7 @@ def layout(*, path: str, title: str, description: str, body: str,
         for u, t in NAV
     }
     # The one button in the header: the dealer, except on the dealer itself.
-    head_btn = (C.PLAY, "Play online") if path == DEALER else (DEALER, "Deal roles")
+    head_btn = (C.PLAY, "Play online") if path.startswith("/tools/") else (DEALER, "Deal roles")
     menu_links = "".join(links.values())
     # On a wide screen that button sits right beside the links, so they do not repeat it.
     nav_links = "".join(a for u, a in links.items() if u != head_btn[0])
@@ -201,11 +201,14 @@ def layout(*, path: str, title: str, description: str, body: str,
       <a href="/how-to-play/">How to play</a>
       <a href="/roles/">Every role</a>
       <a href="/setups/">Setups by player count</a>
+      <a href="/narrator-script/">Narrator script</a>
       <a href="/glossary/">Glossary</a>
     </div>
     <div>
       <p class="foot-h">Play</p>
       <a href="{DEALER}">Role generator</a>
+      <a href="/tools/werewolf-role-generator/">Werewolf roles</a>
+      <a href="/printable-cards/">Printable cards</a>
       <a href="{C.PLAY}">Play online</a>
       <a href="/game-nights/">Game nights</a>
       <a href="/vs/epicmafia/">If you played EpicMafia</a>
@@ -520,6 +523,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-warn li.error{color:var(--mafia);border-color:var(--mafia);background:var(--mafia-soft)}
 .rt .rt-note{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:0.8438rem;padding:9px 12px;
   margin:0 0 12px;border-radius:9px;background:var(--accent-soft);color:var(--ink)}
+.rt .rt-games{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
 .rt .rt-toggle{margin-top:14px;width:100%}
 .rt .rt-roles{display:grid;gap:8px;margin-top:12px}
 .rt .rt-role{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);
@@ -607,6 +611,30 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
   color:var(--town);font:inherit;font-size:0.8125rem;font-weight:700;cursor:pointer}
 .rt .rt-dead[aria-pressed="true"]{border-color:var(--mafia);background:var(--mafia-soft);color:var(--mafia)}
 .rt .rt-list-r{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px}
+/* printed cards: nine to a page, on A4 and on Letter */
+#print{max-width:none}
+#print>.no-print{max-width:520px}
+.pc-sheet{display:flex;flex-wrap:wrap;margin-top:24px}
+.pc{width:60mm;height:84mm;padding:6mm 5mm;border:1px dashed #999;border-top:3mm solid;background:#fff;color:#111;
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:2mm;overflow:hidden;break-inside:avoid}
+.pc-ic{font-size:26pt;line-height:1.2}
+.pc-nm{font-size:15pt;font-weight:800;line-height:1.15}
+.pc-sd{font-size:8pt;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#555}
+.pc-tx{font-size:8.5pt;line-height:1.35;color:#222;margin-top:1mm}
+@media(max-width:560px){.pc-sheet{zoom:.72}}
+@media print{
+  @page{margin:10mm}
+  .site-head,.site-foot,.crumbs,.no-print,.actions,.skip{display:none!important}
+  body{background:#fff;color:#111}
+  main{max-width:none;padding:0}
+  section{padding:0 0 6mm;border:0!important}
+  section:has(#print){padding:0}
+  main p,main li,.lede,.say{color:#111!important}
+  .pc-sheet{zoom:1;margin:0}
+  .pc{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+/* the narrator script */
+.say{border-left:3px solid var(--accent);padding:2px 0 2px 16px;font-size:1.125rem;font-weight:600;line-height:1.45;break-inside:avoid}
 .steps{padding-left:20px}
 .steps li{margin-bottom:10px}
 @media(max-width:480px){.rt .rt-who{font-size:1.625rem}.rt .rt-chip input{width:100%}
@@ -789,7 +817,8 @@ def build_how_to_play() -> None:
     read a script — waking the mafia, calling each role, remembering who did what. The server does
     all of it, so everybody who turns up gets to play.</p>
     <p><strong>Playing in one room with a narrator?</strong> The
-    <a href="{DEALER}">role generator</a> deals the cards in secret from one phone.</p>
+    <a href="{DEALER}">role generator</a> deals the cards in secret from one phone, and the
+    <a href="/narrator-script/">narrator script</a> has the words.</p>
   </div>
 </section>
 
@@ -1488,7 +1517,10 @@ def build_about() -> None:
     ))
 
 
-TOOL_PAGES = [DEALER, "/card/"]  # the pages that work with no signal once opened
+WEREWOLF = "/tools/werewolf-role-generator/"
+SCRIPT = "/narrator-script/"
+CARDS = "/printable-cards/"
+TOOL_PAGES = [DEALER, WEREWOLF, "/card/", CARDS]  # the pages that work with no signal once opened
 JS_VERSION = ""  # set by build_tool_assets(); cache-busts the scripts and the service worker
 
 
@@ -1576,9 +1608,9 @@ def tool_head(*scripts: str) -> str:
     )
 
 
-def tool_mount() -> str:
+def tool_mount(game: str = "") -> str:
     return (
-        '<div id="tool" class="rt" aria-live="polite">'
+        '<div id="tool" class="rt" aria-live="polite"' + (f' data-game="{game}"' if game else "") + ">"
         '<p class="note">Loading the tool…</p></div>'
         '<noscript><p class="note">This tool runs entirely in your browser and needs JavaScript '
         'turned on. We never receive your names or roles.</p></noscript>'
@@ -1638,6 +1670,20 @@ def build_generator() -> None:
 </section>
 
 <section>
+  <h2>More for the host</h2>
+  <ul class="grid">
+    <li class="card"><a class="card" href="{SCRIPT}" style="border:0;padding:0;background:none">
+      <h3>Narrator script</h3><p>What to say from the first night to the last vote, role by
+      role.</p></a></li>
+    <li class="card"><a class="card" href="{CARDS}" style="border:0;padding:0;background:none">
+      <h3>Printable cards</h3><p>Your table's roles on paper, nine to a page.</p></a></li>
+    <li class="card"><a class="card" href="{WEREWOLF}" style="border:0;padding:0;background:none">
+      <h3>Werewolf</h3><p>The same dealer with a Seer, a Witch and a pack of
+      werewolves.</p></a></li>
+  </ul>
+</section>
+
+<section>
   <h2>What it will not do</h2>
   <p>It will not ask you to sign in, or forget your group between games — the last table you set up,
   and the roles you made, are remembered on this device. It does not run the game, either: a
@@ -1692,27 +1738,242 @@ def build_generator() -> None:
     ))
     PAGES[:] = [p for p in PAGES if p["path"] != "/card/"]
 
-    # The narrator this page used to run was retired: a person runs the game, and the tool only
-    # replaces the cards. The address it lived at may be bookmarked or indexed, and GitHub Pages
-    # cannot send a real redirect, so it becomes a page that forwards to the role generator and
-    # asks not to be indexed. It is written directly, not through layout(), so it never reaches
+    # The automatic narrator that lived here was retired: a person runs the game. The address may be
+    # bookmarked or indexed, and GitHub Pages cannot send a real redirect, so it is a page that
+    # forwards to the narrator script and asks not to be indexed. It is written directly, not through layout(), so it never reaches
     # the sitemap.
-    target = f"{C.SITE}/tools/role-generator/"
+    target = C.SITE + SCRIPT
     write("tools/mafia-narrator/index.html", f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mafia role generator | RPS Mafia</title>
+<title>Mafia narrator script | RPS Mafia</title>
 <meta name="robots" content="noindex, follow">
 <link rel="canonical" href="{target}">
-<meta http-equiv="refresh" content="0; url=/tools/role-generator/">
+<meta http-equiv="refresh" content="0; url={SCRIPT}">
 </head>
 <body>
-<p>The narrator tool has been retired. Deal roles with the <a href="/tools/role-generator/">Mafia role generator</a>.</p>
+<p>This page has moved to the <a href="{SCRIPT}">Mafia narrator script</a>.</p>
 </body>
 </html>
 """)
+
+
+def narrator_lines() -> dict:
+    """The words the host's sheet reads out, from deck.js, so the page and the sheet never differ."""
+    deck = (ROOT / "site" / "js" / "deck.js").read_text(encoding="utf-8")
+    return json.loads(re.search(r"var LINES = (\{.*?\n  \});", deck, re.S)[1])
+
+
+def say(line: str, name: str = "") -> str:
+    return f'<p class="say">“{e(line.replace("{name}", name))}”</p>'
+
+
+def build_narrator_script() -> None:
+    L = narrator_lines()
+    role = {r["slug"]: r for r in C.ROLES}
+    steps = "".join(
+        f'<h3>{e(role[slug]["name"])}</h3>{say(L[key])}<p>{note}</p>'
+        for slug, key, note in [
+            ("dr-lecter", "dr_lecter", "Only in a twelve-player game. He may shield himself once in "
+             "the whole game."),
+            ("doctor", "doctor", "While ten or more players are alive he protects two people. He may "
+             "not protect himself two nights running."),
+            ("detective", "detective", "Answer without speaking: thumb down for mafia, thumb up for "
+             "town. The Godfather always gets a thumb up."),
+            ("sniper", "sniper", "If the target is mafia they die. If the target is town, the Sniper "
+             "dies instead. A shot at the Godfather does nothing."),
+        ])
+    body = f"""
+<section class="hero">
+  <p class="eyebrow">For the host</p>
+  <h1>Mafia narrator script</h1>
+  <p class="lede">Everything to say, from the first night to the last vote. Read the quoted lines out
+  loud. The rest is for you.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{DEALER}">Deal the roles</a>
+    <a class="btn btn-ghost" href="{CARDS}">Print role cards</a>
+  </div>
+  <p class="note">Dealt from your phone? Its host's sheet gives you these lines one at a time, for
+  exactly the roles at your table.</p>
+</section>
+
+<section>
+  <h2>Before you start</h2>
+  <ul>
+    <li>Deal the roles in secret, and keep a list of who has which.</li>
+    <li>Sit where you can see every face. Players tap their knees at night to cover the sound of
+    people moving.</li>
+    <li>Read every line at the same pace, and leave the same pause after each one.</li>
+  </ul>
+  {say("Welcome to town. Some of you are mafia. By day we vote. By night, they choose.")}
+</section>
+
+<section>
+  <h2>The first night</h2>
+  {say(L["close"])}
+  {say(L["meet"], "Mafia")}
+  <p>In RPS Mafia nobody is killed on the first night, and no other role wakes. If your group kills
+  from the start, go straight to the full night below.</p>
+  {say(L["open"])}
+</section>
+
+<section>
+  <h2>Every other night</h2>
+  <p>Call only the roles you dealt. Once a role has been dealt, keep calling it even after that
+  player dies, or the silence tells the table who it was.</p>
+  {say(L["close"])}
+  <h3>The mafia</h3>
+  {say(L["team"], "Mafia")}
+  <p>They agree on one player by pointing. If they cannot agree, the Godfather decides.</p>
+  {steps}
+  <h3>Your own roles</h3>
+  {say(L["role"], "Jester")}
+  <p>Put your role's name in place of the Jester's.</p>
+  {say(L["open"])}
+</section>
+
+<section>
+  <h2>The morning</h2>
+  <p>Say who died, and never what they were.</p>
+  {say("Last night, Ava was killed. Ava, you may not speak for the rest of the game.")}
+  <p>If the Doctor protected the right player, or the mafia chose nobody:</p>
+  {say("Last night, nobody died.")}
+</section>
+
+<section>
+  <h2>The day and the vote</h2>
+  {say("You have three minutes. Who do you suspect, and why?")}
+  <p>Give everyone a turn. Then ask for votes.</p>
+  {say("Time is up. On three, point at the player you want to vote out. One, two, three.")}
+  <p>The most votes, if they are a majority, means that player is out. A tie means nobody is.</p>
+  {say("The town has voted. Ben, you are out.")}
+</section>
+
+<section>
+  <h2>How it ends</h2>
+  <p>Count after every death. The town wins when the last of the mafia is gone. The mafia win when
+  they are as many as everyone else.</p>
+  {say("The last of the mafia is gone. The town wins.")}
+  {say("The mafia now equal the town. The mafia win.")}
+  <p>New to the rules? Read <a href="/how-to-play/">how to play</a> and what
+  <a href="/roles/">each role</a> does. Playing Werewolf? The
+  <a href="{WEREWOLF}">Werewolf dealer</a> has its own lines.</p>
+</section>
+"""
+    write("narrator-script/index.html", layout(
+        path=SCRIPT,
+        title="Mafia Narrator Script — What to Say | RPS Mafia",
+        description="A complete Mafia narrator script: the first night, every role, the morning, the "
+                    "vote and the ending. Free to read aloud or print.",
+        body=body, trail=[("/", "Home"), ("", "Narrator script")], priority="0.7",
+    ))
+
+
+def build_printable_cards() -> None:
+    body = f"""
+<section class="hero no-print">
+  <p class="eyebrow">Free · print at home</p>
+  <h1>Printable Mafia cards</h1>
+  <p class="lede">One role card per player, nine to a page. Pick your number of players, print, and
+  cut along the dashed lines.</p>
+</section>
+
+<section>
+  <div id="print" class="rt"><p class="note">Drawing the cards…</p></div>
+  <noscript><p class="note">The cards are drawn in your browser and need JavaScript turned
+  on.</p></noscript>
+</section>
+
+<section class="no-print">
+  <h2>Printing them well</h2>
+  <ul>
+    <li>Use thick paper, or slip each card into a sleeve with a playing card behind it, so the role
+    does not show through.</li>
+    <li>They fit A4 and US Letter at 100% size. Turn "fit to page" off.</li>
+    <li>To print your own roles, set them up in the <a href="{DEALER}">role generator</a> first. This
+    page picks up the table you set there, in the same browser.</li>
+    <li>Running the game? Take the <a href="{SCRIPT}">narrator script</a> with you.</li>
+  </ul>
+  <p>No printer? The role generator <a href="{DEALER}">deals the same cards from your phone</a>.</p>
+</section>
+"""
+    write("printable-cards/index.html", layout(
+        path=CARDS,
+        title="Printable Mafia Cards — Free Role Cards | RPS Mafia",
+        description="Free printable Mafia and Werewolf role cards for 3 to 30 players, nine to a "
+                    "page on A4 or Letter. Print the standard roles or your own.",
+        body=body, trail=[("/", "Home"), ("", "Printable cards")], priority="0.7",
+        head_extra=tool_head("deck", "view", "print"),
+    ))
+
+
+def build_werewolf() -> None:
+    L = narrator_lines()
+    body = f"""
+<section class="hero">
+  <p class="eyebrow">Free tool · no sign-in</p>
+  <h1>Werewolf role generator</h1>
+  <p class="lede">Deal Werewolf in secret from your phone. Pass it round, or let each player scan a
+  code and open their card on their own phone. The werewolves see their pack, and everyone else sees
+  only themselves.</p>
+</section>
+
+<section>
+  {tool_mount("werewolf")}
+</section>
+
+<section>
+  <h2>The roles</h2>
+  <ul>
+    <li><strong>Werewolf</strong> — chooses a victim each night with the rest of the pack.</li>
+    <li><strong>Seer</strong> — learns each night whether one player is a werewolf.</li>
+    <li><strong>Doctor</strong> — protects one player a night.</li>
+    <li><strong>Witch</strong> — has one potion that saves and one that kills, each used once.</li>
+    <li><strong>Hunter</strong> — takes somebody along when they die.</li>
+    <li><strong>Cupid</strong> — picks two lovers on the first night. If one dies, so does the
+    other.</li>
+    <li><strong>Mason</strong> — knows the other Masons. Deal at least two.</li>
+    <li><strong>Tanner</strong> — on nobody's side, and wins only by being voted out.</li>
+    <li><strong>Villager</strong> — has no power but a vote.</li>
+  </ul>
+  <p>Groups play these differently, so every card can be rewritten, and you can add your own. The
+  suggested table is a starting point and not a rule.</p>
+</section>
+
+<section>
+  <h2>What the narrator says</h2>
+  <p>After the deal, the host's sheet gives you these one at a time, for the roles you dealt.</p>
+  {say(L["close"])}
+  <p>First night only, if you dealt them:</p>
+  {say(L["w_cupid"])}
+  {say(L["w_mason"])}
+  <p>Every night:</p>
+  {say(L["team"], "Werewolves")}
+  {say(L["w_seer"])}
+  {say(L["w_doctor"])}
+  {say(L["w_witch"])}
+  {say(L["open"])}
+</section>
+
+<section>
+  <h2>Werewolf or Mafia?</h2>
+  <p>They are the same game in different clothes: a hidden few against everyone else, with a vote
+  each day. Switch between them at the top of the tool. Each keeps its own roles, and your players
+  stay. Prefer paper? Print <a href="{CARDS}">Werewolf cards</a>.</p>
+  <p>We never receive your names or roles. <a href="{DEALER}">The Mafia role generator</a> page
+  explains where they go.</p>
+</section>
+"""
+    write("tools/werewolf-role-generator/index.html", layout(
+        path=WEREWOLF,
+        title="Werewolf Role Generator — Free, In Secret | RPS Mafia",
+        description="Free Werewolf role generator for 3 to 30 players. Pass one phone, or let each "
+                    "player scan their own card. Seer, Witch, Hunter, Cupid and your own roles.",
+        body=body, trail=[("/", "Home"), ("", "Werewolf role generator")], priority="0.7",
+        head_extra=tool_head("deck", "view", "qrcode", "generator"),
+    ))
 
 
 VS = [
@@ -2070,6 +2331,9 @@ def main() -> int:
     build_glossary()
     build_about()
     build_generator()
+    build_narrator_script()
+    build_printable_cards()
+    build_werewolf()
     build_vs()
     build_legal()
     build_indexnow_key()

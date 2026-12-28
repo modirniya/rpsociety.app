@@ -26,7 +26,9 @@
   function pill(r, count) {
     return '<span class="rt-pill" style="background:' + r.color + ";color:" + inkOn(r.color) + '">' + txt(r.name) + (count > 1 ? " ×" + count : "") + "</span>";
   }
-  function sideTag(side) { return '<span class="rt-side rt-side-' + side + '">' + D.SIDE_NAMES[side] + "</span>"; }
+  // Mafia and Town, or Werewolves and Village. A card dealt before Werewolf existed has no name of its own.
+  function sideName(r) { return r.sideName || D.SIDE_NAMES[r.side]; }
+  function sideTag(r) { return '<span class="rt-side rt-side-' + r.side + '">' + sideName(r) + "</span>"; }
 
   /** A role card, with the names of the player's team if they are shown it. */
   function card(c, mates) {
@@ -34,10 +36,10 @@
       '<div class="rt-card-ic" style="background:' + c.color + '">' + txt(c.icon) + "</div>" +
       '<div class="rt-card-nm">' + txt(c.name) + "</div>" +
       (c.blurb ? '<div class="rt-card-ds" dir="auto">' + esc(c.blurb) + "</div>" : "") +
-      '<div class="rt-card-team rt-side-' + c.side + '">' + D.SIDE_NAMES[c.side] + "</div>" +
+      '<div class="rt-card-team rt-side-' + c.side + '">' + sideName(c) + "</div>" +
       (mates.length ? '<div class="rt-mates">Your team: <b>' + mates.map(txt).join("</b>, <b>") + "</b></div>" : "") +
       "</div>";
   }
 
-  window.RPSView = { esc: esc, txt: txt, pill: pill, sideTag: sideTag, card: card };
+  window.RPSView = { esc: esc, txt: txt, pill: pill, sideName: sideName, sideTag: sideTag, card: card };
 })();

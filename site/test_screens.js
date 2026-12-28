@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2",
   ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const TOOL = "/tools/role-generator/";
+const WOLF = "/tools/werewolf-role-generator/";
 const requests = [];
 let server, base, browser;
 
@@ -386,9 +387,48 @@ test("marking a death far down the sheet does not throw the narrator back to the
   assert.ok(Math.abs((await page.evaluate(() => scrollY)) - y) < 60);
 });
 
+test("Werewolf deals its own roles, and each game keeps its own table", async () => {
+  const page = await phone();
+  await open(page); await page.fill('[data-name="0"]', "Ava");
+  await page.click("#rt-roles"); await page.click('[data-bump="mayor:1"]'); await page.click('[data-bump="citizen:-1"]');
+  await open(page, WOLF);
+  const pills = () => page.locator(".rt-comp").innerText();
+  assert.match(await pills(), /Werewolf/); assert.doesNotMatch(await pills(), /Mafia|Mayor/);
+  assert.equal(await page.inputValue('[data-name="0"]'), "Ava");
+  assert.match(await text(page), /6 village · 2 werewolves/);
+  await page.click('button[data-game="mafia"]'); assert.match(await pills(), /Mayor/);
+  await page.click('button[data-game="werewolf"]'); await page.click("#rt-deal-codes");
+  const { players } = await stored(page);
+  const i = players.findIndex((p) => p.card.id === "w_werewolf");
+  const link = await page.evaluate(([ps, i]) => "/card/#" + RPSDeck.packCard(ps, ps[i], Date.now()), [players, i]);
+  await page.goto(base + link); await page.click("#rt-show");
+  assert.match(await page.locator("#card").innerText(), /WEREWOLVES/i);
+  await page.goto(base + TOOL + "?players=7");
+  await page.waitForSelector("#rt-continue");
+  await page.click('[data-ask="stop"]'); await page.click("#rt-ask-yes");
+  assert.match(await pills(), /Godfather/, "a Mafia setup page opens Mafia");
+});
+
+test("printed cards match the table, and fit nine to a page on A4 and Letter", async () => {
+  const page = await phone({ width: 900 });
+  await page.goto(base + "/printable-cards/");
+  assert.equal(await page.locator(".pc").count(), 8);
+  await page.click("#pc-plus"); await page.click("#pc-plus"); await page.click("#pc-plus"); await page.click("#pc-plus");
+  assert.equal(await page.locator(".pc").count(), 12);
+  assert.match(await page.locator(".pc-sheet").innerText(), /Dr\. Lecter/);
+  const pages = async (format) => ((await page.pdf({ format })).toString("latin1").match(/\/Type \/Page\b/g) || []).length;
+  for (const format of ["A4", "Letter"]) assert.equal(await pages(format), 2, `${format}: 12 cards`);
+  for (let i = 0; i < 3; i++) await page.click("#pc-minus");
+  for (const format of ["A4", "Letter"]) assert.equal(await pages(format), 1, `${format}: 9 cards`);
+  await open(page); await page.click("#rt-roles"); await page.click("#rt-add");
+  await page.fill("#rt-e-name", "Jester"); await page.click("#rt-e-save");
+  await page.goto(base + "/printable-cards/");
+  assert.match(await page.locator(".pc-sheet").innerText(), /Jester/);
+});
+
 test("no page is wider than a phone, and no table scrolls sideways on one", async () => {
   const page = await phone({ width: 360 });
-  for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", "/card/", TOOL]) {
+  for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", "/card/", "/narrator-script/", "/printable-cards/", WOLF, TOOL]) {
     await page.goto(base + url);
     const over = await page.evaluate(() => [
       document.documentElement.scrollWidth - innerWidth,
