@@ -2,9 +2,9 @@
  * Keeps the role generator, and a player's own card, working with no signal once opened. Only those
  * pages and their assets are
  * handled; every other request on the site passes straight through to the network. */
-var CACHE = "rps-tools-26bc04ac";
+var CACHE = "rps-tools-c9661188";
 var TOOLS = ["/tools/role-generator/", "/tools/werewolf-role-generator/", "/card/", "/printable-cards/"];
-var ASSETS = ["/tools/role-generator/", "/tools/werewolf-role-generator/", "/card/", "/printable-cards/", "/assets/site.css", "/assets/fonts.css", "/assets/js/card.js?v=26bc04ac", "/assets/js/deck.js?v=26bc04ac", "/assets/js/generator.js?v=26bc04ac", "/assets/js/print.js?v=26bc04ac", "/assets/js/qrcode.js?v=26bc04ac", "/assets/js/view.js?v=26bc04ac", "/assets/icon-192.png", "/assets/icon-512.png", "/assets/favicon.png", "/assets/favicon-48.png", "/assets/favicon-96.png", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYp3tKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYpHtKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYpntKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYqXtKky2F7g.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYrXtKky2F7i6C.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-h9M8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-hdM8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-htM8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-iNM8A_6pUKz9.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-jNM8A_6pUKz9ugk.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa0ZL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1pL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2JL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2ZL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2pL7W0Q5n-wU.woff2"];
+var ASSETS = ["/tools/role-generator/", "/tools/werewolf-role-generator/", "/card/", "/printable-cards/", "/assets/site.css", "/assets/fonts.css", "/assets/js/card.js?v=c9661188", "/assets/js/deck.js?v=c9661188", "/assets/js/generator.js?v=c9661188", "/assets/js/print.js?v=c9661188", "/assets/js/qrcode.js?v=c9661188", "/assets/js/view.js?v=c9661188", "/assets/icon-192.png", "/assets/icon-512.png", "/assets/favicon.png", "/assets/favicon-48.png", "/assets/favicon-96.png", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYp3tKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYpHtKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYpntKky2F7i6C.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYqXtKky2F7g.woff2", "/assets/fonts/cormorant-co3bmX5slCNuHLi8bLeY9MK7whWMhyjYrXtKky2F7i6C.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-h9M8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-hdM8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-htM8A_6pUKz9ugk.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-iNM8A_6pUKz9.woff2", "/assets/fonts/cormorant-co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDD-jNM8A_6pUKz9ugk.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa0ZL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1pL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2JL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2ZL7W0Q5n-wU.woff2", "/assets/fonts/inter-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2pL7W0Q5n-wU.woff2"];
 self.addEventListener("install", function (e) {
   // Fetch every file fresh. A plain addAll can be answered from the browser's HTTP cache, which
   // after a deploy may still hold the previous page for up to ten minutes — and the new worker
@@ -23,10 +23,23 @@ self.addEventListener("fetch", function (e) {
   if (url.origin !== location.origin) return;
   var path = url.pathname + (url.search || "");
   if (e.request.mode === "navigate" && TOOLS.indexOf(url.pathname) !== -1) {
-    // Network first so a deploy shows up; the cached page is the fallback when there is no signal.
-    e.respondWith(fetch(e.request).then(function (r) {
-      var copy = r.clone(); caches.open(CACHE).then(function (c) { c.put(url.pathname, copy); }); return r;
-    }).catch(function () { return caches.match(url.pathname); }));
+    // Network first so a deploy shows up. The saved page answers when there is no signal, when what
+    // came back is an error, and when nothing has come back for four seconds.
+    e.respondWith(caches.match(url.pathname).then(function (saved) {
+      var live = fetch(e.request).then(function (r) {
+        if (!r.ok) return saved || r;
+        // Keep a newer page only if it uses the scripts saved with it, so the set always fits.
+        var copy = r.clone();
+        copy.text().then(function (html) {
+          if (html.indexOf("?v=c9661188") === -1) return;
+          caches.open(CACHE).then(function (c) { c.put(url.pathname, new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } })); });
+        }).catch(function () {});
+        return r;
+      });
+      if (!saved) return live;
+      var late = new Promise(function (ok) { setTimeout(function () { ok(saved.clone()); }, 4000); });
+      return Promise.race([live.catch(function () { return saved; }), late]);
+    }));
     return;
   }
   if (ASSETS.indexOf(path) !== -1 || ASSETS.indexOf(url.pathname) !== -1) {

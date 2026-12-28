@@ -28,6 +28,8 @@ node --test site/test_screens.js    # the role generator's screens; needs Playwr
 npm i --no-save zxing-wasm@3.1.9 jsqr@1.4.0   # the code readers, for the two below only
 node --test site/test_scan.js       # every code, photographed by a simulated camera and opened on another phone
 node --test site/test_webkit.js     # the same tool in WebKit, the engine on every iPhone
+node --test site/test_hard.js       # two tabs, killed pages, bad networks, old saved data, random tapping
+node --test site/test_site.js       # every page: links, deals, what it loads, phone to desktop
 ```
 
 `test_webkit.js` needs `apt-get install webkit2gtk-driver xvfb`, and is skipped with a message where
