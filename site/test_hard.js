@@ -157,6 +157,23 @@ test("a game dealt before the host's sheet existed still wakes its roles, and a 
   }
 });
 
+test("a link to another size, opened during a game, does not change what Deal again deals", async () => {
+  const page = await phone(); await open(page);
+  await page.click("#rt-roles"); await page.click('[data-bump="mayor:1"]'); await page.click('[data-bump="citizen:-1"]');
+  await page.click("#rt-deal");
+  const roles = async () => (await stored(page)).players.map((p) => p.card.id).sort();
+  const table = await roles();
+  assert.ok(table.includes("mayor"));
+  await page.goto(site.base + TOOL + "?players=12"); await resume(page);
+  while (await page.locator("#rt-reveal").count()) { await page.click("#rt-reveal"); await page.click("#rt-hide"); }
+  await page.click('[data-ask="redeal"]'); await page.click("#rt-ask-yes");
+  assert.deepEqual(await roles(), table, "the same table again");
+  await page.click('[data-ask="stop"]'); await page.click("#rt-ask-yes");
+  assert.equal(await page.locator("[data-name]").count(), 12, "the link's size waits in setup");
+  await page.click("#rt-before");
+  assert.equal(await page.locator("[data-name]").count(), 8);
+});
+
 test("an error page or a dead connection never replaces the tool", async () => {
   const mine = await serve();
   try {
