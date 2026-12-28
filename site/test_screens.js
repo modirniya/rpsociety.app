@@ -4,33 +4,18 @@
 // (`npm i -g playwright && npx playwright install chromium`). The site itself needs neither.
 const { describe, test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const http = require("node:http");
-const fs = require("node:fs");
-const path = require("node:path");
 const { chromium } = require("playwright");
+const { serve } = require("./testing.js");
 
-const ROOT = path.resolve(__dirname, "..");
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2",
-  ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const TOOL = "/tools/role-generator/";
-const requests = [];
-let server, base, browser;
+let site, base, requests, browser;
 
 before(async () => {
-  server = http.createServer((req, res) => {
-    requests.push(req.url);
-    let p = path.normalize(decodeURIComponent(req.url.split("?")[0]));
-    if (p.endsWith("/")) p += "index.html";
-    fs.readFile(path.join(ROOT, p), (err, data) => {
-      res.writeHead(err ? 404 : 200, { "content-type": TYPES[path.extname(p)] || "text/plain" });
-      res.end(err ? "not found" : data);
-    });
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  base = `http://127.0.0.1:${server.address().port}`;
+  site = await serve();
+  ({ base, requests } = site);
   browser = await chromium.launch();
 });
-after(async () => { await browser.close(); server.close(); });
+after(async () => { await browser.close(); site.close(); });
 
 /** A fresh phone. `clock` lets a test move time by hand. */
 async function phone({ clock = false, width = 390, ...opts } = {}) {
