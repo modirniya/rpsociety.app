@@ -164,3 +164,28 @@ test("a link that is not one of ours opens nothing, and a hostile one is cleaned
   assert.equal(got.mates.length, D.MAX);
   assert.equal(got.mates[0].length, 24);
 });
+
+test("the night wakes first-night roles, the mafia together, then the rest, and never skips the dead", () => {
+  const custom = { roles: [
+    { id: "ccupid", name: "Cupid", side: "town", wakes: "first" },
+    { id: "cwitch", name: "Witch", side: "independent", wakes: "night" },
+    { id: "cjester", name: "Jester", side: "independent" },
+  ], overrides: { detective: { name: "کارآگاه", side: "town" } } };
+  const ps = D.deal(["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+    { godfather: 1, mafia: 1, dr_lecter: 1, doctor: 1, detective: 1, ccupid: 1, cwitch: 1, cjester: 1, citizen: 1 }, D.catalog(custom));
+  const keys = (n, dead = []) => D.nightSteps(ps, n, dead).map((s) => s.key);
+  assert.deepEqual(keys(1), ["close", "ccupid", "team", "dr_lecter", "doctor", "detective", "cwitch", "open"]);
+  assert.deepEqual(keys(2), ["close", "team", "dr_lecter", "doctor", "detective", "cwitch", "open"]);
+  const doc = ps.find((p) => p.card.id === "doctor").id;
+  const step = D.nightSteps(ps, 2, [doc]).find((s) => s.key === "doctor");
+  assert.ok(step.dead);
+  assert.deepEqual(step.players, [doc]);
+  const det = D.nightSteps(ps, 2, []).find((s) => s.key === "detective");
+  assert.equal(det.line, "کارآگاه, open your eyes. Make your choice. کارآگاه, close your eyes.", "a renamed role keeps its new name");
+  assert.equal(D.nightSteps(ps, 2, []).find((s) => s.key === "team").players.length, 3);
+});
+
+test("a role edited before this setting existed keeps the game's own answer", () => {
+  assert.equal(D.byId(D.catalog({ overrides: { doctor: { name: "Medic", side: "town" } } }), "doctor").wakes, "night");
+  assert.equal(D.byId(D.catalog(), "citizen").wakes, "never");
+});

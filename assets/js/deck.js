@@ -1,8 +1,8 @@
 /* RPS Mafia — the deck: roles, a table's make-up, and a fair shuffle.
  *
  * The role generator replaces a deck of paper cards and nothing more. A person runs the game, so
- * nothing here knows what a role does — only what its card says, which side it is on, and whether
- * it is shown its teammates. That is also why a table may hold roles the game has never heard of,
+ * nothing here knows what a role does — only what its card says, which side it is on, whether it is
+ * shown its teammates, and whether the narrator wakes it at night. That is also why a table may hold roles the game has never heard of,
  * written in any language: the deck only has to deal them.
  *
  * No DOM in this file, so it can be tested in node. Nothing talks to a server; a deal is made from
@@ -69,6 +69,26 @@
     12: { godfather: 1, mafia: 2, dr_lecter: 1, doctor: 1, detective: 1, sniper: 1, die_hard: 1, citizen: 4 },
   };
 
+  // When the narrator wakes a role. The mafia wake together as a team on top of this.
+  var WAKES = ["never", "night", "first"];
+  var WAKE_NAMES = { never: "No", night: "Every night", first: "First night" };
+  ["dr_lecter", "negotiator", "doctor", "detective", "sniper", "psychiatrist"].forEach(function (id) { BUILTIN[id].wakes = "night"; });
+
+  // What the narrator reads out. {name} is a role or a side.
+  var LINES = {
+    "close": "Everyone, close your eyes.",
+    "open": "Everyone, open your eyes.",
+    "meet": "{name}, open your eyes and find each other. {name}, close your eyes.",
+    "team": "{name}, open your eyes. Choose who dies tonight. {name}, close your eyes.",
+    "role": "{name}, open your eyes. Make your choice. {name}, close your eyes.",
+    "dr_lecter": "Dr. Lecter, open your eyes. Choose who to shield from the Sniper tonight. Close your eyes.",
+    "negotiator": "Negotiator, open your eyes. Choose the Citizen who joins you. Close your eyes.",
+    "doctor": "Doctor, open your eyes. Choose who to protect tonight. Close your eyes.",
+    "detective": "Detective, open your eyes. Point at the player you want to investigate. Close your eyes.",
+    "sniper": "Sniper, open your eyes. Choose whether to shoot, and whom. Close your eyes.",
+    "psychiatrist": "Psychiatrist, open your eyes. Choose who is silenced tomorrow. Close your eyes."
+  };
+
   var MIN = 3, MAX = 30;
   var NAME_MAX = 32, BLURB_MAX = 240, ICON_MAX = 4;
 
@@ -91,6 +111,7 @@
       blurb: str(r.blurb, BLURB_MAX).trim(),
       // Mafia are shown each other by default, as in the game; everyone else is not.
       knowsTeam: typeof r.knowsTeam === "boolean" ? r.knowsTeam : side === "mafia",
+      wakes: WAKES.indexOf(r.wakes) !== -1 ? r.wakes : (BUILTIN[id] && BUILTIN[id].wakes) || "never",
     };
   }
 
@@ -232,7 +253,8 @@
    */
   function deal(names, comp, list, rng) {
     var cards = [];
-    list.forEach(function (r) {
+    list.forEach(function (r, order) {
+      r = Object.assign({ order: order }, r);
       for (var i = 0; i < (comp[r.id] | 0); i++) cards.push(r);
     });
     if (cards.length !== names.length) throw new Error("the roles do not match the number of players");
@@ -241,7 +263,8 @@
       var r = cards[i];
       return {
         id: i, name: name,
-        card: { id: r.id, name: r.name, side: r.side, color: r.color, icon: r.icon, blurb: r.blurb, knowsTeam: r.knowsTeam },
+        card: { id: r.id, name: r.name, side: r.side, color: r.color, icon: r.icon, blurb: r.blurb, knowsTeam: r.knowsTeam,
+          wakes: r.wakes, order: r.order },
       };
     });
   }
@@ -255,6 +278,41 @@
     return players.filter(function (q) {
       return q.id !== p.id && q.card.side === p.card.side && q.card.knowsTeam;
     });
+  }
+
+  // ── the narrator's night ────────────────────────────────────────────────────────────────
+
+  /**
+   * Who to wake on night `n`, in reading order: first-night roles, the mafia together, then every
+   * other role that wakes, in the order the roles are listed. A dead player's role is still
+   * called — skipping it would tell the table which role just died — so each step says who is dead
+   * and leaves the reading to the narrator. Nothing here decides an outcome.
+   */
+  function nightSteps(players, n, dead) {
+    var steps = [{ key: "close", name: null, line: LINES.close, players: [], dead: false }];
+    function add(key, name, line, ps) {
+      steps.push({ key: key, name: name, line: line.split("{name}").join(name), players: ps.map(function (p) { return p.id; }),
+        dead: ps.every(function (p) { return dead.indexOf(p.id) !== -1; }), blurb: key === "team" ? "" : ps[0].card.blurb });
+    }
+    function roles(when) {
+      var seen = {}, out = [];
+      players.forEach(function (p) {
+        if (p.card.wakes !== when) return;
+        if (!seen[p.card.id]) { seen[p.card.id] = []; out.push(seen[p.card.id]); }
+        seen[p.card.id].push(p);
+      });
+      out.sort(function (a, b) { return a[0].card.order - b[0].card.order; }).forEach(function (ps) {
+        var c = ps[0].card, own = BUILTIN[c.id];
+        // A renamed role, perhaps in another language, gets the plain line with its own name.
+        add(c.id, c.name, own && own.name === c.name && LINES[c.id] || LINES.role, ps);
+      });
+    }
+    if (n === 1) roles("first");
+    var team = players.filter(function (p) { return p.card.side === "mafia" && p.card.knowsTeam; });
+    if (team.length) add("team", SIDE_NAMES.mafia, n === 1 && team.length > 1 ? LINES.meet : LINES.team, team);
+    roles("night");
+    steps.push({ key: "open", name: null, line: LINES.open, players: [], dead: false });
+    return steps;
   }
 
   // ── one player's card, in a link ─────────────────────────────────────────────────────────
@@ -315,6 +373,7 @@
 
   return {
     SIDES: SIDES, SIDE_NAMES: SIDE_NAMES, COLORS: COLORS, SIDE_COLOR: SIDE_COLOR,
+    WAKES: WAKES, WAKE_NAMES: WAKE_NAMES, LINES: LINES, nightSteps: nightSteps,
     BUILTIN: BUILTIN, BUILTIN_ORDER: BUILTIN_ORDER, STANDARD: STANDARD,
     MIN: MIN, MAX: MAX, NAME_MAX: NAME_MAX, BLURB_MAX: BLURB_MAX, ICON_MAX: ICON_MAX,
     normalize: normalize, catalog: catalog, byId: byId, newId: newId,
