@@ -127,3 +127,40 @@ test("resizing a custom table adds or removes Citizens and nothing else", () => 
   assert.equal(D.total(D.fitWithCitizens(comp, 2)), 3, "never removes a role the group chose");
   assert.deepEqual(comp, { mafia: 2, cj: 1, citizen: 2 }, "the original is not changed");
 });
+
+test("a card survives its link, in any language, and the usual one is short", () => {
+  const custom = { roles: [{ id: "cl", name: "عاشق", side: "independent", knowsTeam: true, icon: "💘", blurb: "با هم برنده می‌شوید" }],
+    overrides: { doctor: { name: "Medic", side: "town", blurb: "Ours" } } };
+  const at = Date.UTC(2026, 11, 27, 20, 15);
+  const ps = D.deal(["Ava", "بهار", "Chen", "Dee", "Eli"], { cl: 2, doctor: 1, detective: 1, citizen: 1 }, D.catalog(custom), seq([0.4]));
+  for (const p of ps) {
+    const link = D.packCard(ps, p, at);
+    assert.match(link, /^[A-Za-z0-9_-]+$/);
+    const got = D.unpackCard(link);
+    assert.equal(got.name, p.name);
+    assert.equal(got.at, at);
+    for (const k of ["name", "side", "color", "icon", "blurb"]) assert.equal(got.card[k], p.card[k], `${p.card.name} ${k}`);
+    assert.deepEqual(got.mates, D.teammates(ps, p).map((q) => q.name));
+  }
+});
+
+test("no code gives a role away by its size: every link in a deal is as long as the longest", () => {
+  const ps = D.deal(["Ava", "Benjamin", "Chen", "بهار", "Eli", "Fay", "Gus", "Hal"], D.standard(8), D.catalog());
+  const sizes = ps.map((p) => D.packCard(ps, p, 0).length);
+  assert.equal(new Set(sizes).size, 1, String(sizes));
+  assert.ok(sizes[0] < 150, "and an ordinary table's is short");
+});
+
+test("a link that is not one of ours opens nothing, and a hostile one is cleaned", () => {
+  const pack = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  for (const bad of ["", "%%%", "abc", pack({}), pack([2, 1, "A", "citizen", []]), pack([1, 1, "A", "constructor", []]),
+    pack([1, "x", "A", "citizen", []]), pack([1, 1, "A", null, []])]) assert.equal(D.unpackCard(bad), null, bad);
+  const got = D.unpackCard(pack([1, 1, "n".repeat(99), ["r".repeat(99), 7, "red;x:url(y)", "abcdefgh", "b".repeat(999)], Array(99).fill("m".repeat(99))]));
+  assert.equal(got.name.length, 24);
+  assert.equal(got.card.name.length, D.NAME_MAX);
+  assert.equal(got.card.side, "town");
+  assert.equal(got.card.color, D.SIDE_COLOR.town);
+  assert.equal(got.card.blurb.length, D.BLURB_MAX);
+  assert.equal(got.mates.length, D.MAX);
+  assert.equal(got.mates[0].length, 24);
+});

@@ -27,6 +27,14 @@ node --test site/test_deck.js       # the deck: roles, make-up, shuffle, teammat
 node --test site/test_screens.js    # the role generator's screens; needs Playwright with Chromium
 ```
 
+### Roles on players' own phones
+
+`/card/` is the page a player's code opens. Their name, role and team are in the address after `#`,
+which browsers do not send to a server, so GitHub Pages never receives them. The payload is encoded
+in `site/js/deck.js` (`packCard`) and is **not encrypted**: whoever has a link can read it. Every link
+in a deal has the same length, so the look of a code says nothing about the role. The page is not
+indexed and is not in the sitemap.
+
 ### What is where
 
 | Path | Holds |
@@ -34,7 +42,8 @@ node --test site/test_screens.js    # the role generator's screens; needs Playwr
 | `site/content.py` | All copy, the role definitions and the setup ladder |
 | `site/build.py` | Layout, stylesheet, page builders, sitemap |
 | `index.html`, `roles/`, `setups/`, … | Generated output — GitHub Pages serves these |
-| `assets/` | Icons, also generated (see below) |
+| `site/js/` | The role generator's scripts; `qrcode.js` is a vendored MIT library |
+| `assets/` | Icons, also generated (see below), and the served copy of `site/js/` |
 
 ### The rules content must match the engine
 

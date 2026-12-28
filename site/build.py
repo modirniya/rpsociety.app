@@ -349,6 +349,8 @@ li::marker{color:var(--ink-faint)}
 main p a:not(.btn),main li:not(.card)>a,main li>strong>a,main dd a,.copyright a{
   text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
 /* a row of table sizes */
 .sizes{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 26px}
 .sizes a{min-width:52px;padding:12px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raised);
@@ -574,6 +576,10 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-cover{border-radius:18px;border:1px dashed var(--line);background:var(--raised-2);min-height:300px;display:flex;
   flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;gap:10px}
 .rt .rt-cover .rt-hint{max-width:26ch}
+/* The code is as big as the phone allows: the wider it is, the easier it scans. */
+.rt .rt-code{min-height:0;padding:14px 6px 6px;gap:6px}
+.rt .rt-code .rt-hint{margin:0 0 4px}
+.rt .rt-qr{width:min(100%,360px);height:auto;border-radius:10px;display:block}
 .rt .rt-who{font-size:1.875rem;font-weight:800;letter-spacing:-.01em;line-height:1.1}
 .rt .rt-card{border-radius:18px;border:1px solid;min-height:300px;display:flex;flex-direction:column;
   align-items:center;justify-content:center;text-align:center;padding:26px 20px;gap:8px}
@@ -613,16 +619,15 @@ def build_home() -> None:
 <section class="hero">
   <img class="hero-crest" src="/assets/favicon-96.png"
     srcset="/assets/favicon-96.png 1x, /assets/icon-192.png 2x" alt="" width="74" height="74">
-  <p class="eyebrow">Free · No sign-in · Works offline</p>
+  <p class="eyebrow">Free · No sign-in · 3–30 players</p>
   <h1>Deal Mafia roles in secret.</h1>
-  <p class="lede">Everyone in one room? Put the paper cards away. Set the table on one phone and
-  pass it round: each player sees only their own role, and the mafia see their team.</p>
+  <p class="lede">Everyone in one room? Put the paper cards away. Pass one phone round, or let each
+  player scan their own card. Everyone sees only their own role, and the mafia see their team.</p>
   <div class="actions">
     <a class="btn btn-primary" href="{DEALER}">Deal roles</a>
     <a class="btn btn-ghost" href="{C.PLAY}">Play online instead</a>
   </div>
-  <p class="note">For 3 to 30 players, with the game's own roles or yours. Nothing to buy and
-  nothing to install.</p>
+  <p class="note">With the game's own roles or yours. Nothing to buy and nothing to install.</p>
 </section>
 
 <section>
@@ -634,11 +639,14 @@ def build_home() -> None:
     <li class="card"><h3>Secret by design</h3>
       <p>One card at a time, and each one hides itself. The whole deal waits for the narrator at
       the end.</p></li>
+    <li class="card"><h3>One phone, or everyone's</h3>
+      <p>Pass a single phone with no signal at all, or show each player a code that opens their card
+      on their own phone.</p></li>
     <li class="card"><h3>Your own roles</h3>
       <p>Rename a role, rewrite its card, or add a Jester or a pair of Lovers. In any
       language.</p></li>
     <li class="card"><h3>Remembers your group</h3>
-      <p>Names and roles stay on your phone for next time, and nowhere else.</p></li>
+      <p>Names and roles are kept on your phone for next time. We never receive them.</p></li>
   </ul>
 </section>
 
@@ -1265,7 +1273,8 @@ def build_setups() -> None:
     <a class="btn btn-primary" href="{DEALER}?players={n}">Deal these roles</a>
     <a class="btn btn-ghost" href="{C.PLAY}">Play online</a>
   </div>
-  <p class="note">Deals these {n} cards in secret from one phone. Not counting a narrator.</p>
+  <p class="note">Deals these {n} cards in secret, by passing one phone or to each player's own. Not
+  counting a narrator.</p>
 </section>
 
 <section>
@@ -1422,8 +1431,8 @@ def build_about() -> None:
   <h2>What it is</h2>
   <p>Mafia is a social deduction game: a hidden team of killers sits among the town, and the town
   has to argue its way to them before it is outnumbered.</p>
-  <p>Around one table, the role generator replaces the paper cards: pass one phone, and each of 3 to
-  30 players sees only their own role. A person runs the game. Online, for five to twelve players,
+  <p>Around one table, the role generator replaces the paper cards: pass one phone, or let
+  everyone use their own, and each of 3 to 30 players sees only their own role. A person runs the game. Online, for five to twelve players,
   the server runs the table. It deals the roles, narrates the night, decides who may speak and when,
   and tells each player only what they are entitled to know, so nobody has to sit out as the
   moderator.</p>
@@ -1468,6 +1477,7 @@ def build_about() -> None:
     ))
 
 
+TOOL_PAGES = [DEALER, "/card/"]  # the pages that work with no signal once opened
 JS_VERSION = ""  # set by build_tool_assets(); cache-busts the scripts and the service worker
 
 
@@ -1475,20 +1485,20 @@ def build_tool_assets() -> None:
     """Copy the table tools' JavaScript into place and stamp a version from its content.
 
     The sources live in site/js/ so they can be tested with node (`node --test site/test_deck.js`);
-    the served copies are generated like everything else under the root. One hash covers both files
-    and the service worker's cache name, so a deploy that changes either invalidates all of it.
+    the served copies are generated like everything else under the root. One hash covers every
+    script, the stylesheet and the service worker's cache name, so a deploy that changes any of them
+    invalidates all of it.
     """
     global JS_VERSION
-    deck = (ROOT / "site" / "js" / "deck.js").read_text(encoding="utf-8")
-    ui = (ROOT / "site" / "js" / "generator.js").read_text(encoding="utf-8")
-    JS_VERSION = hashlib.sha1((deck + ui).encode("utf-8")).hexdigest()[:8]
-    write("assets/js/deck.js", deck)
-    write("assets/js/generator.js", ui)
+    src = {f.name: f.read_text(encoding="utf-8") for f in sorted((ROOT / "site" / "js").glob("*.js"))}
+    JS_VERSION = hashlib.sha1(("".join(src.values()) + CSS).encode("utf-8")).hexdigest()[:8]
+    for name, text in src.items():
+        write(f"assets/js/{name}", text)
 
     write("assets/manifest.webmanifest", json.dumps({
         "name": "RPS Mafia — table tools",
         "short_name": "Mafia tools",
-        "description": "Deal Mafia roles in secret from one phone — the game's own or your own.",
+        "description": "Deal Mafia roles in secret — the game's own or your own.",
         "start_url": "/tools/role-generator/",
         "scope": "/",
         "display": "standalone",
@@ -1502,17 +1512,18 @@ def build_tool_assets() -> None:
 
     fonts = sorted("/assets/fonts/" + f.name for f in (ROOT / "assets" / "fonts").glob("*.woff2"))
     precache = [
-        "/tools/role-generator/",
+        *TOOL_PAGES,
         "/assets/site.css", "/assets/fonts.css",
-        f"/assets/js/deck.js?v={JS_VERSION}", f"/assets/js/generator.js?v={JS_VERSION}",
+        *[f"/assets/js/{name}?v={JS_VERSION}" for name in src],
         "/assets/icon-192.png", "/assets/icon-512.png", "/assets/favicon.png",
         "/assets/favicon-48.png", "/assets/favicon-96.png",
     ] + fonts
     write("sw.js", f"""/* Generated by site/build.py — do not edit.
- * Keeps the role generator working with no signal. Only the tool page and its assets are
+ * Keeps the role generator, and a player's own card, working with no signal once opened. Only those
+ * pages and their assets are
  * handled; every other request on the site passes straight through to the network. */
 var CACHE = "rps-tools-{JS_VERSION}";
-var TOOLS = ["/tools/role-generator/"];
+var TOOLS = {json.dumps(TOOL_PAGES)};
 var ASSETS = {json.dumps(precache)};
 self.addEventListener("install", function (e) {{
   // Fetch every file fresh. A plain addAll can be answered from the browser's HTTP cache, which
@@ -1545,12 +1556,10 @@ self.addEventListener("fetch", function (e) {{
 """)
 
 
-def tool_head() -> str:
-    v = JS_VERSION
+def tool_head(*scripts: str) -> str:
     return (
         '<link rel="manifest" href="/assets/manifest.webmanifest">'
-        f'<script src="/assets/js/deck.js?v={v}" defer></script>'
-        f'<script src="/assets/js/generator.js?v={v}" defer></script>'
+        + "".join(f'<script src="/assets/js/{x}.js?v={JS_VERSION}" defer></script>' for x in scripts) +
         '<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){'
         'navigator.serviceWorker.register("/sw.js").catch(function(){})})}</script>'
     )
@@ -1561,7 +1570,7 @@ def tool_mount() -> str:
         '<div id="tool" class="rt" aria-live="polite">'
         '<p class="note">Loading the tool…</p></div>'
         '<noscript><p class="note">This tool runs entirely in your browser and needs JavaScript '
-        'turned on. Nothing is sent anywhere.</p></noscript>'
+        'turned on. We never receive your names or roles.</p></noscript>'
     )
 
 
@@ -1582,12 +1591,11 @@ APP_FUNNEL = f"""
 def build_generator() -> None:
     body = f"""
 <section class="hero">
-  <p class="eyebrow">Free tool · works offline</p>
+  <p class="eyebrow">Free tool · no sign-in</p>
   <h1>Mafia role generator</h1>
-  <p class="lede">A deck of role cards on one phone. Set the table, then pass the phone: each
-  player sees only their own role, and the mafia see their team. Use the game's own roles, rename
-  them, or write your own — in any language, on the town, the mafia or an independent side.
-  Nothing ever leaves your browser.</p>
+  <p class="lede">A deck of role cards on your phone. Pass it round, or let each player scan a code
+  and open their card on their own phone. Everyone sees only their own role, and the mafia see their
+  team. Use the game's roles or write your own, in any language. We never receive any of it.</p>
 </section>
 
 <section>
@@ -1604,10 +1612,13 @@ def build_generator() -> None:
     your own: a Jester, a pair of Lovers, a Serial Killer, a role from your group's house rules.
     Put it on the town, the mafia or an independent side, and choose whether it is shown its
     teammates — the mafia are by default.</li>
-    <li><strong>Pass the phone.</strong> The screen shows only whose turn it is. That person taps to
+    <li><strong>Pass the phone…</strong> The screen shows only whose turn it is. That person taps to
     reveal their card, it hides itself a few seconds later, and they hand it on. A card that has
     closed stays closed while the phone goes round. Anyone shown their team sees exactly who is on
-    it.</li>
+    it. This way needs no signal at all.</li>
+    <li><strong>…or use everyone's own phone.</strong> The narrator keeps the phone and shows one
+    code per player. They scan it with their camera, see only their own card, and can look again
+    whenever they like. For somebody on a call, send their link instead.</li>
     <li><strong>Hand it to your narrator.</strong> Running the game is a person's job. Once
     everyone has a card, the narrator can press and hold to see the whole deal, and can show a
     player their own card again if they forget it.</li>
@@ -1616,24 +1627,57 @@ def build_generator() -> None:
 
 <section>
   <h2>What it will not do</h2>
-  <p>It will not send your table anywhere, ask you to sign in, or forget your group between games —
-  the last table you set up, and the roles you made, are remembered on this device and nowhere
-  else. It does not run the game, either: it deals the cards and gets out of the way. Turn the
-  page into an app from your browser's menu and it keeps working with no signal at all.</p>
+  <p>It will not ask you to sign in, or forget your group between games — the last table you set up,
+  and the roles you made, are remembered on this device. It does not run the game, either: it deals
+  the cards and gets out of the way. Turn the page into an app from your browser's menu and you can
+  deal from it with no signal at all.</p>
+</section>
+
+<section>
+  <h2>Where your roles go</h2>
+  <p>Not to us. The cards are dealt inside your browser, and this website never receives your names,
+  your roles or who got what.</p>
+  <ul>
+    <li><strong>Passing one phone:</strong> everything stays on that phone.</li>
+    <li><strong>Own phones:</strong> a player's name, role and team are inside their code, in a part
+    of the link that browsers do not send to a website. It goes from your screen to their phone, and
+    may stay in their browser's history.</li>
+    <li><strong>A link is not a lock.</strong> Anyone who has a player's link can open that role. Send
+    it only to that player, and never to a group chat. The app you send it with can read it
+    too.</li>
+  </ul>
 </section>
 {APP_FUNNEL}
 """
     write("tools/role-generator/index.html", layout(
         path="/tools/role-generator/",
         title="Mafia Role Generator — Free, Deals in Secret | RPS Mafia",
-        description="Free Mafia role generator for 3 to 30 players. Pass one phone; each player "
-                    "sees only their role. Add your own roles. Works offline, nothing leaves "
-                    "your browser.",
+        description="Free Mafia role generator for 3 to 30 players. Pass one phone, or let each "
+                    "player scan their own card. Add your own roles. No sign-in.",
         body=body,
         trail=[("/", "Home"), ("", "Role generator")],
         priority="0.8", nav_current=DEALER,
-        head_extra=tool_head(),
+        head_extra=tool_head("deck", "view", "qrcode", "generator"),
     ))
+
+    # The page a player's code opens. Their card is in the address after "#", so the page itself is
+    # the same for everyone and says nothing. It means nothing without a code: not indexed, and not
+    # in the sitemap.
+    write("card/index.html", layout(
+        path="/card/",
+        title="Your role card | RPS Mafia",
+        description="Open the Mafia role card you were dealt.",
+        body=f"""
+<section>
+  <h1 class="sr">Your role card</h1>
+  <div id="card" class="rt" aria-live="polite"><p class="note">Opening your card…</p></div>
+  <noscript><p class="note">Your card opens in your browser and needs JavaScript turned
+  on.</p></noscript>
+</section>
+""",
+        head_extra='<meta name="robots" content="noindex">' + tool_head("deck", "view", "card"),
+    ))
+    PAGES[:] = [p for p in PAGES if p["path"] != "/card/"]
 
     # The narrator this page used to run was retired: a person runs the game, and the tool only
     # replaces the cards. The address it lived at may be bookmarked or indexed, and GitHub Pages

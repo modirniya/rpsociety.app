@@ -1,18 +1,21 @@
 /* RPS Mafia — role generator. A deck of cards on one phone.
  *
- * Two stages: set up the table, then deal in secret (pass the phone). A person runs the game from
+ * Two stages: set up the table, then deal in secret. Either the phone goes round, or it stays with
+ * the narrator and each player scans a code that opens their own card on their own phone. A person runs the game from
  * there; this page only replaces the cards. While the phone is going round, nothing on screen can
  * show a card that has already been closed: the whole deal, and a second look, wait for the end. Roles can be the game's own, edited, or the group's
  * own in any language, on the town, the mafia or an independent side.
  *
- * All state lives in this browser (localStorage) and nothing is ever sent anywhere. The deck
+ * All state lives in this browser (localStorage) and this page sends nothing. A player's card is in
+ * the part of their link after "#", which browsers do not send to the website either. The deck
  * itself is in deck.js, which is tested in node; this file only draws.
  */
 (function () {
   "use strict";
-  var D = window.RPSDeck;
+  var D = window.RPSDeck, V = window.RPSView;
   var root = document.getElementById("tool");
-  if (!D || !root) return;
+  if (!D || !V || !root) return;
+  var esc = V.esc, txt = V.txt, pill = V.pill, sideTag = V.sideTag;
 
   var LS_GROUP = "rps.tool.group.v2";
   var LS_DEAL = "rps.tool.deal.v2";
@@ -29,9 +32,12 @@
     editing: null,             // a role id, "new", or null
     draft: null,               // the role being edited
     players: null, dealIndex: 0, revealed: false, allShown: false,
+    mode: "pass",              // pass (this phone goes round) | codes (each player scans one)
+    dealtAt: 0,
     resume: false,             // a half-finished deal was found on opening the page
     confirm: null,             // a question waiting for an answer: "redeal" | "setup" | "stop"
     before: null,              // the group's own table, set aside by a "Deal these roles" link
+    code: false,               // …and shown as a code rather than on this phone
     again: null,               // after the deal, the one player being shown their card again
   };
   var hideTimer = null, hideLeft = 0, pressTimer = null;
@@ -62,6 +68,7 @@
       var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null");
       if (d && Array.isArray(d.players) && d.players.length && d.players.every(function (p) { return p && p.card; })) {
         S.stage = "deal"; S.players = d.players; S.dealIndex = d.dealIndex | 0;
+        S.mode = d.mode === "codes" ? "codes" : "pass"; S.dealtAt = d.dealtAt || Date.now();
         S.resume = S.dealIndex < S.players.length;
       }
     } catch (e) { /* no deal in progress */ }
@@ -91,35 +98,9 @@
     try {
       localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom }));
       if (S.stage === "setup") localStorage.removeItem(LS_DEAL);
-      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex }));
+      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex, mode: S.mode, dealtAt: S.dealtAt }));
     } catch (e) { /* private mode — the tool still works for this visit */ }
   }
-
-  // ── helpers ──────────────────────────────────────────────────────────────────────────────
-
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-  // Group-written text can be in any script, so it sets its own direction.
-  function txt(s) { return '<bdi dir="auto">' + esc(s) + "</bdi>"; }
-  // White or black, whichever reads better on a role's colour. One of the two always reaches
-  // 4.5:1, for any colour a group picks; white alone fell short on several of the palette's.
-  function inkOn(hex) {
-    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
-    if (!m) return "#fff";
-    var l = [0, 2, 4].map(function (i) {
-      var c = parseInt(m[1].substr(i, 2), 16) / 255;
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    });
-    var lum = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
-    return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? "#fff" : "#000";
-  }
-  function pill(r, count) {
-    return '<span class="rt-pill" style="background:' + r.color + ";color:" + inkOn(r.color) + '">' + txt(r.name) + (count > 1 ? " ×" + count : "") + "</span>";
-  }
-  function sideTag(side) { return '<span class="rt-side rt-side-' + side + '">' + D.SIDE_NAMES[side] + "</span>"; }
 
   // ── stage 1: set up ──────────────────────────────────────────────────────────────────────
 
@@ -272,15 +253,18 @@
       '<button type="button" class="btn btn-ghost rt-toggle" id="rt-roles" aria-expanded="' + S.rolesOpen + '">' +
       (S.rolesOpen ? "Hide roles ▴" : "Change the roles, or make your own ▾") + "</button>" +
       (S.rolesOpen ? viewRoles(list) : "") +
-      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-deal"' + (errs.length ? " disabled" : "") + ">Deal in secret</button></div>";
+      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-deal"' + (errs.length ? " disabled" : "") + ">Deal, and pass this phone round</button>" +
+      '<button type="button" class="btn btn-ghost rt-big" id="rt-deal-codes"' + (errs.length ? " disabled" : "") + ">Deal to players’ own phones</button></div>" +
+      '<p class="rt-hint">Own phones: each player scans a code and can check their role again later. Passing one phone works with no signal.</p>';
   }
 
   // ── stage 2: deal in secret ──────────────────────────────────────────────────────────────
 
-  function startDeal() {
+  function startDeal(mode) {
     var names = [];
     for (var i = 0; i < S.n; i++) names.push(nameAt(i));
     S.players = D.deal(names, S.comp, roles());
+    S.mode = mode; S.dealtAt = Date.now();
     S.dealIndex = 0; S.stage = "deal"; S.before = null;
     calm();
     render();
@@ -295,7 +279,7 @@
   /** Close whatever was open: a card, the whole deal, a question. */
   function calm() {
     clearHide();
-    S.revealed = false; S.allShown = false; S.resume = false; S.confirm = null; S.again = null;
+    S.revealed = false; S.allShown = false; S.resume = false; S.confirm = null; S.again = null; S.code = false;
   }
 
   function clearHide() { if (hideTimer) { clearInterval(hideTimer); hideTimer = null; } }
@@ -318,8 +302,9 @@
   function closeCard() {
     clearHide();
     S.revealed = false;
-    if (S.again !== null) S.again = null;
-    else S.dealIndex += 1;
+    // In a codes deal, a card shown here instead of scanned counts as that player's turn.
+    if (S.again === null || (S.mode === "codes" && S.again === S.dealIndex)) S.dealIndex += 1;
+    S.again = null;
     render();
   }
 
@@ -337,10 +322,11 @@
     }).join("") + "</div>";
 
     if (!again && dealDone()) return viewDealt(dots);
+    if (S.code || (!again && S.mode === "codes")) return viewCode();
 
     var p = S.players[again ? S.again : i];
     var next = !again && i + 1 < n ? S.players[i + 1].name : null;
-    var head = '<div class="rt-stage"><span class="rt-step">' + (again ? "One more look" : "2 · Deal · " + (i + 1) + " of " + n) + "</span>" +
+    var head = '<div class="rt-stage"><span class="rt-step">' + (again ? "Just for " + txt(p.name) : "2 · Deal · " + (i + 1) + " of " + n) + "</span>" +
       (S.revealed ? '<span class="rt-step" id="rt-countdown" aria-live="off">' + leftText() + "</span>" : "") + "</div>" + dots;
 
     if (!S.revealed) {
@@ -349,7 +335,8 @@
         '<p class="rt-hint">Nobody else should be able to see the screen.</p>' +
         '<button type="button" class="btn btn-primary rt-big" id="rt-reveal">I’m ' + txt(p.name) + " — show me</button></div>" +
         (again
-          ? '<p class="rt-alt"><button type="button" class="rt-link" id="rt-again-cancel">Cancel</button></p>'
+          ? '<p class="rt-alt"><button type="button" class="rt-link" id="rt-as-code">Show a code for their own phone</button> · ' +
+            '<button type="button" class="rt-link" id="rt-again-cancel">Cancel</button></p>'
           : (i > 0 ? '<p class="rt-hint rt-alt">Did somebody miss their card? The narrator can show it to them again at the end.</p>' : "") +
             '<p class="rt-alt"><button type="button" class="rt-link" data-ask="stop">Stop this deal</button></p>');
     }
@@ -361,21 +348,74 @@
   }
 
   function viewCard(p) {
-    var c = p.card;
-    var mates = D.teammates(S.players, p);
-    return '<div class="rt-card" style="border-color:' + c.color + '55;background:' + c.color + '1a">' +
-      '<div class="rt-card-ic" style="background:' + c.color + '">' + txt(c.icon) + "</div>" +
-      '<div class="rt-card-nm">' + txt(c.name) + "</div>" +
-      (c.blurb ? '<div class="rt-card-ds" dir="auto">' + esc(c.blurb) + "</div>" : "") +
-      '<div class="rt-card-team rt-side-' + c.side + '">' + D.SIDE_NAMES[c.side] + "</div>" +
-      (mates.length ? '<div class="rt-mates">Your team: <b>' + mates.map(function (q) { return txt(q.name); }).join("</b>, <b>") + "</b></div>" : "") +
-      "</div>";
+    return V.card(p.card, D.teammates(S.players, p).map(function (q) { return q.name; }));
+  }
+
+  // ── the other way to deal: a code for each player's own phone ────────────────────────────
+
+  // Past this length a code gets too fine for an ordinary phone to scan off a screen. Only a table
+  // with very long card text or a very big team reaches it.
+  var CODE_MAX = 900;
+
+  function linkFor(p) { return location.origin + "/card/#" + D.packCard(S.players, p, S.dealtAt); }
+
+  /** The code as one SVG path. Black on white whatever the theme, with the blank margin scanners
+   *  need. */
+  function qrSvg(link) {
+    var q = window.qrcode(0, link.length > 300 ? "L" : "M");
+    q.addData(link, "Byte");
+    q.make();
+    var n = q.getModuleCount(), d = "";
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (q.isDark(y, x)) d += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z";
+    return '<svg class="rt-qr" viewBox="0 0 ' + (n + 8) + " " + (n + 8) + '" role="img" aria-label="Code to scan" shape-rendering="crispEdges">' +
+      '<rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+  }
+
+  function viewCode() {
+    var again = S.again !== null, i = again ? S.again : S.dealIndex, n = S.players.length;
+    var p = S.players[i], link = linkFor(p);
+    var next = !again && i + 1 < n ? S.players[i + 1].name : null;
+    return '<div class="rt-stage"><span class="rt-step">' + (again ? "Their code" : "2 · Codes · " + (i + 1) + " of " + n) + "</span></div>" +
+      '<div class="rt-cover rt-code"><div class="rt-who">' + txt(p.name) + "</div>" +
+      (link.length <= CODE_MAX
+        ? '<p class="rt-hint">Scan this with your phone’s camera.</p>' + qrSvg(link)
+        : '<p class="rt-hint">This card has too much text for a code. Show it on this phone, or send a link.</p>') +
+      "</div>" +
+      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-next">' +
+      (again ? "Done" : next ? "Next: " + txt(next) : "Everyone has their role") + "</button></div>" +
+      '<div class="actions rt-two"><button type="button" class="btn btn-ghost" id="rt-send">Send a link</button>' +
+      '<button type="button" class="btn btn-ghost" id="rt-here">Show it on this phone</button></div>' +
+      '<p class="rt-hint" id="rt-sent" role="status">' + (again || i ? "" : "Keep this phone in your own hands. Each player scans only the code with their name. Their phone needs a signal to open it.") + "</p>" +
+      (again ? "" : '<p class="rt-alt">' + (i ? '<button type="button" class="rt-link" id="rt-prev">Back to ' + txt(S.players[i - 1].name) + "</button> · " : "") +
+        '<button type="button" class="rt-link" data-ask="stop">Stop this deal</button></p>');
+  }
+
+  /** For a player who is not in the room. The link goes out through the phone's own share menu or
+   *  the clipboard; this page does not send it anywhere. */
+  function sendLink() {
+    var p = S.players[S.again !== null ? S.again : S.dealIndex], link = linkFor(p);
+    var warn = " Send it only to " + p.name + ", never to a group: anyone with the link can open this role.";
+    function say(t) { var el = document.getElementById("rt-sent"); if (el) el.textContent = t + warn; }
+    function copy() {
+      return navigator.clipboard.writeText(link).then(function () { say("Link copied."); });
+    }
+    function byHand() {
+      var el = document.getElementById("rt-sent");
+      if (el) el.innerHTML = '<label class="rt-f"><span>Copy this link</span><input readonly value="' + esc(link) + '"></label>' + esc(warn);
+    }
+    if (navigator.share) {
+      navigator.share({ title: "Your role card, " + p.name, url: link }).then(function () { say("Shared."); }, function (e) {
+        if (e && e.name === "AbortError") return; // they closed the menu
+        if (navigator.clipboard) copy().catch(byHand); else byHand();
+      });
+    } else if (navigator.clipboard) copy().catch(byHand);
+    else byHand();
   }
 
   function viewDealt(dots) {
     return '<div class="rt-stage"><span class="rt-step">2 · Dealt</span></div>' + dots +
       '<div class="rt-cover"><div class="rt-who">Everyone has their role</div>' +
-      '<p class="rt-hint">Hand the phone to whoever is running the game. The next screen shows every role.</p>' +
+      '<p class="rt-hint">' + (S.mode === "codes" ? "Whoever is running the game keeps this phone." : "Hand the phone to whoever is running the game.") + " The next screen shows every role.</p>" +
       '<button type="button" class="btn btn-primary rt-big rt-hold" id="rt-showall">Narrator: press and hold</button></div>' +
       '<div class="actions rt-main rt-two"><button type="button" class="btn btn-ghost" data-ask="redeal">Deal again</button>' +
       '<button type="button" class="btn btn-ghost" data-ask="setup">Back to setup</button></div>';
@@ -385,7 +425,7 @@
     var i = S.dealIndex, n = S.players.length;
     return '<div class="rt-stage"><span class="rt-step">2 · Deal</span></div>' +
       '<div class="rt-cover"><div class="rt-who">This deal is not finished</div>' +
-      '<p class="rt-hint">' + (i ? i + " of " + n + " players have seen their card." : "Nobody has seen their card yet.") +
+      '<p class="rt-hint">' + (i ? i + " of " + n + " players have their card." : "Nobody has their card yet.") +
       " Next is " + txt(S.players[i].name) + ".</p></div>" +
       '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-continue">Continue the deal</button>' +
       '<button type="button" class="btn btn-ghost" data-ask="stop">Start over</button></div>';
@@ -458,7 +498,8 @@
     if (id === "rt-e-save") return saveEdit();
     if (id === "rt-e-cancel") { S.editing = null; S.draft = null; return render(); }
     if (d.remove) return removeRole(d.remove);
-    if (id === "rt-deal") return startDeal();
+    if (id === "rt-deal") return startDeal("pass");
+    if (id === "rt-deal-codes") return startDeal("codes");
 
     // deal
     if (id === "rt-reveal") return reveal();
@@ -473,10 +514,17 @@
     if (d.again) { S.allShown = false; S.again = Number(d.again); return render(); }
     if (id === "rt-again-cancel") { S.again = null; return render(); }
 
+    // codes
+    if (id === "rt-next") { if (S.again !== null) S.again = null; else S.dealIndex += 1; S.code = false; return render(); }
+    if (id === "rt-prev") { S.dealIndex -= 1; return render(); }
+    if (id === "rt-send") return sendLink();
+    if (id === "rt-here") { if (S.again === null) S.again = S.dealIndex; S.code = false; return render(); }
+    if (id === "rt-as-code") { S.code = !(S.mode === "codes" && S.again === S.dealIndex); if (!S.code) S.again = null; return render(); }
+
     // Everything that erases a deal goes through one question first.
     if (d.ask) { S.confirm = d.ask; return render(); }
     if (id === "rt-ask-no") { S.confirm = null; return render(); }
-    if (id === "rt-ask-yes") return S.confirm === "redeal" ? startDeal() : toSetup();
+    if (id === "rt-ask-yes") return S.confirm === "redeal" ? startDeal(S.mode) : toSetup();
   });
 
   // Enter moves to the next name, as the keyboard's own button says it will.
