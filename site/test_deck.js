@@ -127,3 +127,58 @@ test("resizing a custom table adds or removes Citizens and nothing else", () => 
   assert.equal(D.total(D.fitWithCitizens(comp, 2)), 3, "never removes a role the group chose");
   assert.deepEqual(comp, { mafia: 2, cj: 1, citizen: 2 }, "the original is not changed");
 });
+
+// ── random tables ──────────────────────────────────────────────────────────────────────────
+
+/** A seeded generator. A failure names its seed; play it again with SEED=<n>. */
+function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const FIRST = Number(process.env.SEED || Date.now() % 1e6), DEALS = Number(process.env.DEALS || 400);
+const WORDS = ["Jester", "رئیس", "狼人", "דוד", "👩‍👩‍👧‍👦", "<b>x</b>", "\"'&", "a\u202Eb", "W".repeat(40), " ", "é́́", "\ud83d"];
+
+/** Any table a group could make: any size, any of the game's roles, and a few of their own. */
+function anyTable(rnd) {
+  const pick = (a) => a[Math.floor(rnd() * a.length)], n = 3 + Math.floor(rnd() * 28);
+  const roles = Array.from({ length: Math.floor(rnd() * 5) }, (_, i) => ({ id: "c" + i, name: pick(WORDS) + pick(WORDS), side: pick([...D.SIDES, "nobody"]),
+    color: pick([...D.COLORS, "red", null]), icon: pick([...WORDS, ""]), blurb: pick(WORDS).repeat(1 + Math.floor(rnd() * 30)), knowsTeam: pick([true, false, undefined]) }));
+  const list = D.catalog({ roles }), comp = {};
+  for (let i = 0; i < n; i++) { const id = pick(list).id; comp[id] = (comp[id] || 0) + 1; }
+  const names = Array.from({ length: n }, (_, i) => (pick(WORDS) + i).slice(0, 24));
+  return { n, list, comp, names };
+}
+function eachTable(fn) {
+  for (let i = 0; i < DEALS; i++) {
+    const seed = FIRST + i, rnd = seeded(seed);
+    try { fn(anyTable(rnd), rnd); } catch (e) { e.message = `seed ${seed}: ${e.message}`; throw e; }
+  }
+}
+
+test("any table deals every card once, to every seat, and shows a team only to itself", () => {
+  eachTable(({ n, list, comp, names }, rnd) => {
+    const ps = D.deal(names, comp, list, rnd);
+    assert.deepEqual(ps.map((p) => p.name), names);
+    const got = {};
+    ps.forEach((p) => { got[p.card.id] = (got[p.card.id] || 0) + 1; });
+    assert.deepEqual(got, comp);
+    assert.deepEqual(D.goodPlayers(JSON.parse(JSON.stringify(ps))), JSON.parse(JSON.stringify(ps)), "a saved deal comes back as it was");
+    for (const p of ps) for (const q of D.teammates(ps, p)) {
+      assert.ok(q !== p && p.card.knowsTeam && q.card.knowsTeam && q.card.side === p.card.side);
+      assert.ok(D.teammates(ps, q).includes(p), "and always both ways");
+    }
+    const bigger = D.fitWithCitizens(comp, Math.min(30, n + 3));
+    assert.equal(D.total(bigger), Math.min(30, n + 3));
+  });
+});
+
+test("the shuffle is fair: over many deals every seat is as likely to get the Godfather", () => {
+  const rnd = seeded(FIRST), seats = Array(8).fill(0), rounds = 40000;
+  for (let i = 0; i < rounds; i++) seats[D.deal([..."ABCDEFGH"], D.STANDARD[8], D.catalog(null), rnd).findIndex((p) => p.card.id === "godfather")] += 1;
+  const chi = seats.reduce((a, c) => a + (c - rounds / 8) ** 2 / (rounds / 8), 0);
+  assert.ok(chi < 40, `seed ${FIRST}: ${seats} (chi-squared ${chi.toFixed(1)})`);
+});
