@@ -309,24 +309,29 @@ GLOSSARY = [
 # --------------------------------------------------------------------------------------------
 
 FAQ_HOME = [
-    ("Is it free?", "Yes. There is nothing to buy, and no advantage anyone can pay for."),
+    ("Is it free?", "Yes, both the role dealer and the online game. There is nothing to buy, and no "
+                    "advantage anyone can pay for."),
+    ("Does everyone need a phone to deal roles?",
+     "No. One phone is enough: it goes round the table and shows each player only their own card. "
+     "It keeps working with no signal once the page has been opened."),
     ("Do I need to download anything?",
      "No. It runs in the browser on a phone or a computer. There is no app to install and no "
      "extension to add."),
     ("Do I need Discord or Zoom?",
-     "No. Voice is part of the game. The server decides who can speak and when, which is something "
+     "Not for the online game. Voice is part of it. The server decides who can speak and when, which is something "
      "a separate call cannot do for you."),
     ("How many players do I need?",
-     "Between five and twelve. Eight is the size most groups settle on."),
+     "The role dealer works for 3 to 30. The online game takes five to twelve. Eight is the size "
+     "most groups settle on."),
     ("What if I do not have a group?",
      "Join a game night. You reserve a slot, show up, and the server matches you into a full table "
      "of people in the same language."),
     ("How old do I need to be?",
-     "13 or over for a private game, and 18 or over for a game night, which seats you with "
+     "For the online game, 13 or over for a private table, and 18 or over for a game night, which seats you with "
      "strangers. The game asks for your date of birth the first time you open it, works out your "
      "age, and then discards the date — it is never stored and never leaves your device. The "
      "reason for the limit is that this is a live voice game played with people you have not met."),
-    ("Is this finished?",
+    ("Is the online game finished?",
      "No, and we would rather say so. It is in early access: the game is real and playable, but "
      "features change and a scheduled game night does not always fill, because some language "
      "pools are new and still filling up. Nothing is charged for, so nothing is being sold to you "

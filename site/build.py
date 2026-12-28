@@ -55,12 +55,15 @@ def e(s: str) -> str:
 # Layout
 # ==============================================================================================
 
+DEALER = "/tools/role-generator/"
+
 NAV = [
+    (DEALER, "Deal roles"),
     ("/how-to-play/", "How to play"),
     ("/roles/", "Roles"),
     ("/setups/", "Setups"),
     ("/game-nights/", "Game nights"),
-    ("/tools/role-generator/", "Role generator"),
+    (C.PLAY, "Play online"),
 ]
 
 
@@ -126,10 +129,15 @@ def layout(*, path: str, title: str, description: str, body: str,
         for b in blocks
     )
     current_attr = ' aria-current="page"'
-    nav_links = "".join(
-        '<a href="{}"{}>{}</a>'.format(e(u), current_attr if u == nav_current else "", e(t))
+    links = {
+        u: '<a href="{}"{}>{}</a>'.format(e(u), current_attr if u == nav_current else "", e(t))
         for u, t in NAV
-    )
+    }
+    # The one button in the header: the dealer, except on the dealer itself.
+    head_btn = (C.PLAY, "Play online") if path == DEALER else (DEALER, "Deal roles")
+    menu_links = "".join(links.values())
+    # On a wide screen that button sits right beside the links, so they do not repeat it.
+    nav_links = "".join(a for u, a in links.items() if u != head_btn[0])
 
     PAGES.append({"path": path, "priority": priority})
 
@@ -172,8 +180,8 @@ def layout(*, path: str, title: str, description: str, body: str,
     </a>
     <nav class="site-nav" aria-label="Main">{nav_links}</nav>
     <details class="menu"><summary>Menu</summary>
-      <nav class="menu-nav" aria-label="Main">{nav_links}</nav></details>
-    <a class="btn btn-primary btn-sm" href="{C.PLAY}">Play</a>
+      <nav class="menu-nav" aria-label="Main">{menu_links}</nav></details>
+    <a class="btn btn-primary btn-sm" href="{e(head_btn[0])}">{e(head_btn[1])}</a>
   </div>
 </header>
 <main id="main">
@@ -184,9 +192,9 @@ def layout(*, path: str, title: str, description: str, body: str,
   <div class="foot-grid">
     <div>
       <p class="foot-brand">{e(C.NAME)}</p>
-      <p class="foot-note">Mafia with voice built in, five to twelve players, in your browser.
-      Free, and nothing to install.</p>
-      <a class="btn btn-primary" href="{C.PLAY}">Play now</a>
+      <p class="foot-note">Deal Mafia roles in secret at your own table, or play online with voice
+      built in. Free, and nothing to install.</p>
+      <a class="btn btn-primary" href="{DEALER}">Deal roles</a>
     </div>
     <div>
       <p class="foot-h">Learn</p>
@@ -197,8 +205,9 @@ def layout(*, path: str, title: str, description: str, body: str,
     </div>
     <div>
       <p class="foot-h">Play</p>
+      <a href="{DEALER}">Role generator</a>
+      <a href="{C.PLAY}">Play online</a>
       <a href="/game-nights/">Game nights</a>
-      <a href="/tools/role-generator/">Role generator</a>
       <a href="/vs/epicmafia/">If you played EpicMafia</a>
       <a href="/vs/town-of-salem/">If you played Town of Salem</a>
     </div>
@@ -298,7 +307,7 @@ img{max-width:100%;height:auto}
 .menu-nav a{color:var(--ink);font-size:1rem;padding:12px 0;border-bottom:1px solid var(--line-soft)}
 .menu-nav a:last-child{border-bottom:0}
 .menu-nav a[aria-current="page"]{color:var(--accent)}
-@media(max-width:820px){.site-nav{display:none}.menu{display:block}.bar{gap:10px 12px}}
+@media(max-width:900px){.site-nav{display:none}.menu{display:block}.bar{gap:10px 12px}}
 
 /* main */
 main{max-width:1080px;margin:0 auto;padding:0 var(--pad);overflow-wrap:break-word}
@@ -339,6 +348,12 @@ li::marker{color:var(--ink-faint)}
    accent and the body text are both light. */
 main p a:not(.btn),main li:not(.card)>a,main li>strong>a,main dd a,.copyright a{
   text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+
+/* a row of table sizes */
+.sizes{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 26px}
+.sizes a{min-width:52px;padding:12px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raised);
+  color:var(--ink);font-weight:650;font-size:1.0625rem;line-height:1.2;text-align:center}
+.sizes a:hover{border-color:var(--accent);text-decoration:none}
 
 /* cards */
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(238px,100%),1fr));
@@ -501,6 +516,8 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-warn li.ok{color:var(--town);border-color:var(--town);background:var(--town-soft)}
 .rt .rt-warn li.warn{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .rt .rt-warn li.error{color:var(--mafia);border-color:var(--mafia);background:var(--mafia-soft)}
+.rt .rt-note{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:0.8438rem;padding:9px 12px;
+  margin:0 0 12px;border-radius:9px;background:var(--accent-soft);color:var(--ink)}
 .rt .rt-toggle{margin-top:14px;width:100%}
 .rt .rt-roles{display:grid;gap:8px;margin-top:12px}
 .rt .rt-role{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);
@@ -584,49 +601,66 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 # Pages
 # ==============================================================================================
 
+def deal_sizes() -> str:
+    """One tap from "there are eight of us" to the dealer set for eight."""
+    return '<div class="sizes">' + "".join(
+        f'<a href="{DEALER}?players={s["n"]}" aria-label="Deal for {s["n"]} players">{s["n"]}</a>'
+        for s in C.SETUPS) + "</div>"
+
+
 def build_home() -> None:
     body = f"""
 <section class="hero">
   <img class="hero-crest" src="/assets/favicon-96.png"
     srcset="/assets/favicon-96.png 1x, /assets/icon-192.png 2x" alt="" width="74" height="74">
-  <p class="eyebrow">Free · Browser · 5–12 players · 13+</p>
-  <h1>Play Mafia online, with your voice.</h1>
-  <p class="lede">Voice is part of the game, not something you arrange yourself. No Discord call to
-  set up, no app to install, no narrator to talk anyone through the night. Open a link and play.</p>
+  <p class="eyebrow">Free · No sign-in · Works offline</p>
+  <h1>Deal Mafia roles in secret.</h1>
+  <p class="lede">Everyone in one room? Put the paper cards away. Set the table on one phone and
+  pass it round: each player sees only their own role, and the mafia see their team.</p>
   <div class="actions">
-    <a class="btn btn-primary" href="{C.PLAY}">Play now</a>
-    <a class="btn btn-ghost" href="/how-to-play/">Learn the rules</a>
+    <a class="btn btn-primary" href="{DEALER}">Deal roles</a>
+    <a class="btn btn-ghost" href="{C.PLAY}">Play online instead</a>
   </div>
-  <p class="note">Works on a phone or a computer. Nothing to buy, and nothing anyone can pay to
-  win. You need to be 13 or over — the game asks once, and does not keep the answer.</p>
-  <p class="note"><strong>Early access.</strong> The game is playable and real, but unfinished:
-  things change, and a scheduled night does not always fill. Said here rather than left for you to
-  discover.</p>
+  <p class="note">For 3 to 30 players, with the game's own roles or yours. Nothing to buy and
+  nothing to install.</p>
 </section>
 
 <section>
-  <h2>The part everyone else leaves to you</h2>
-  <p>Most online Mafia is a role dealer bolted onto a call you organise yourself. You get a room
-  code and a voting screen, and you still have to run the voice, remember whose turn it is and hope
-  nobody talks over the night.</p>
-  <p>Here the server runs the table. It deals the roles, narrates the night, decides who is allowed
-  to speak and when, resolves every action and tells each player only what they are entitled to
-  know. Nobody sits out to moderate, because there is nothing left to moderate.</p>
+  <h2>How many are playing?</h2>
+  <p>Pick a number, not counting whoever runs the game, and start from a balanced deal for that
+  size.</p>
+  {deal_sizes()}
   <ul class="grid">
-    <li class="card"><h3>Voice, handled by the game</h3>
-      <p>The server controls the microphones. During a night nobody can talk over it, and during a
-      day the floor belongs to whoever holds it.</p></li>
-    <li class="card"><h3>No moderator</h3>
-      <p>Nobody has to sit out and read a script. Everyone at the table gets a role and plays.</p></li>
-    <li class="card"><h3>Nothing to install</h3>
-      <p>It runs in the browser. Share a four-character code and your group is in.</p></li>
+    <li class="card"><h3>Secret by design</h3>
+      <p>One card at a time, and each one hides itself. The whole deal waits for the narrator at
+      the end.</p></li>
+    <li class="card"><h3>Your own roles</h3>
+      <p>Rename a role, rewrite its card, or add a Jester or a pair of Lovers. In any
+      language.</p></li>
+    <li class="card"><h3>Remembers your group</h3>
+      <p>Names and roles stay on your phone for next time, and nowhere else.</p></li>
   </ul>
+</section>
+
+<section>
+  <h2>Not in the same room? Play online.</h2>
+  <p>The online game is Mafia with voice built in, for five to twelve players. The server deals the
+  roles, runs the night, decides who may speak and when, and tells each player only what they are
+  entitled to know. Nobody sits out to narrate, and there is no separate call to set up.</p>
+  <p>Open a table, share its four-character code, and your group is in, on a phone or a computer.
+  You need to be 13 or over: the game asks once, and does not keep the date.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{C.PLAY}">Play online</a>
+    <a class="btn btn-ghost" href="/how-to-play/">Learn the rules</a>
+  </div>
+  <p class="note"><strong>Early access.</strong> The online game is playable and real, but
+  unfinished: things change, and a scheduled night does not always fill.</p>
 </section>
 
 <section>
   <h2>No group? Join a game night.</h2>
   <p>The hardest part of Mafia has always been getting eight people free at the same time. Game
-  nights solve it: reserve a seat at a scheduled table, turn up, and the server matches you into a
+  nights are the online answer: reserve a seat at a scheduled table, turn up, and the server matches you into a
   full game with other people who did the same. In English there is one every evening at 8 PM US
   Central time. Game nights are for players 18 and over.</p>
   <p><a href="/game-nights/">How game nights work</a></p>
@@ -699,10 +733,9 @@ def build_home() -> None:
     }
     write("index.html", layout(
         path="/",
-        title="Play Mafia Online Free — Voice Chat, No Download | RPS Mafia",
-        description="Free online Mafia with voice built in. 5 to 12 players, straight in your "
-                    "browser — no app, no Discord call, no narrator. Join a game night if you "
-                    "have no group.",
+        title="Mafia Role Dealer and Online Game, Free | RPS Mafia",
+        description="Deal Mafia roles in secret from one phone, for 3 to 30 players, or play "
+                    "online with voice built in. Free, in your browser, with nothing to install.",
         body=body, ld=[site_ld, game_ld, org_ld, faq_ld(C.FAQ_HOME)], priority="1.0",
     ))
 
@@ -736,6 +769,8 @@ def build_how_to_play() -> None:
     <p><strong>There is no narrator in this game.</strong> Traditionally somebody has to sit out and
     read a script — waking the mafia, calling each role, remembering who did what. The server does
     all of it, so everybody who turns up gets to play.</p>
+    <p><strong>Playing in one room with a narrator?</strong> The
+    <a href="{DEALER}">role generator</a> deals the cards in secret from one phone.</p>
   </div>
 </section>
 
@@ -862,10 +897,11 @@ def build_how_to_play() -> None:
 
 <section>
   <h2>Play a game</h2>
-  <p>You have the rules. The fastest way to learn the rest is one game with voice on.</p>
+  <p>You have the rules. The fastest way to learn the rest is one game: in one room with the roles
+  dealt from a phone, or online with voice on.</p>
   <div class="actions">
-    <a class="btn btn-primary" href="{C.PLAY}">Play now</a>
-    <a class="btn btn-ghost" href="/game-nights/">Join a game night</a>
+    <a class="btn btn-primary" href="{DEALER}">Deal roles</a>
+    <a class="btn btn-ghost" href="{C.PLAY}">Play online</a>
   </div>
 </section>
 """
@@ -957,7 +993,7 @@ def build_roles() -> None:
     with no power and a full vote.</li>
   </ul>
   <p>Jester, Serial Killer, Lawyer and Judge are not dealt in this game. If your group plays with
-  them at a table in person, the <a href="/tools/role-generator/">role generator</a> lets you add
+  them at a table in person, the <a href="{DEALER}">role generator</a> lets you add
   them as your own roles — with your own name and card text, on the town, the mafia or an
   independent side — and deals them in secret. Running them is up to your narrator.</p>
 </section>
@@ -971,6 +1007,10 @@ def build_roles() -> None:
   <p>On the other side, the Doctor cancels kills, the Detective converts nights into information and
   the Sniper adds a second, riskier way to remove someone. The Die-hard is simply one extra town
   life. Read the exact composition at each size in <a href="/setups/">setups by player count</a>.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{DEALER}">Deal these roles</a>
+    <a class="btn btn-ghost" href="{C.PLAY}">Play online</a>
+  </div>
 </section>
 """
     list_ld = {
@@ -999,11 +1039,14 @@ def build_roles() -> None:
         extra = "".join(
             f"<h3>{e(h)}</h3><p>{e(p)}</p>" for h, p in r["body"]
         )
-        appears = ", ".join(
-            str(s["n"]) for s in C.SETUPS
+        sizes = [
+            s["n"] for s in C.SETUPS
             if r["name"] in s["mafia"] or r["name"] in s["town"]
             or (r["slug"] == "citizen" and s["citizens"])
-        )
+        ]
+        appears = ", ".join(map(str, sizes))
+        # Eight is the size most groups settle on; a role not dealt there opens at one that has it.
+        deal_n = 8 if 8 in sizes else sizes[-1]
         body = f"""
 <section class="hero">
   <span class="role-team team-{r['team']}">{r['team']}</span>
@@ -1035,7 +1078,8 @@ def build_roles() -> None:
   <p><a href="/roles/{prev_r['slug']}/">← {e(prev_r['name'])}</a> ·
      <a href="/roles/{next_r['slug']}/">{e(next_r['name'])} →</a></p>
   <div class="actions">
-    <a class="btn btn-primary" href="{C.PLAY}">Play a game</a>
+    <a class="btn btn-primary" href="{DEALER}?players={deal_n}">Deal this role</a>
+    <a class="btn btn-ghost" href="{C.PLAY}">Play online</a>
     <a class="btn btn-ghost" href="/roles/">All roles</a>
   </div>
 </section>
@@ -1161,6 +1205,8 @@ def build_setups() -> None:
   <h1>Mafia setups by player count</h1>
   <p class="lede">Exactly which roles are dealt at every size from five to twelve. This is not a
   suggestion — it is the distribution the server uses.</p>
+  <p>Playing in one room? Pick your size and deal it in secret from your phone:</p>
+  {deal_sizes()}
 </section>
 
 <section>
@@ -1215,6 +1261,11 @@ def build_setups() -> None:
   <p class="eyebrow">Setup</p>
   <h1>Mafia with {n} players</h1>
   <p class="lede">{e(s['note'])}</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="{DEALER}?players={n}">Deal these roles</a>
+    <a class="btn btn-ghost" href="{C.PLAY}">Play online</a>
+  </div>
+  <p class="note">Deals these {n} cards in secret from one phone. Not counting a narrator.</p>
 </section>
 
 <section>
@@ -1254,7 +1305,7 @@ def build_setups() -> None:
   <p>See the whole ladder in <a href="/setups/">setups by player count</a>, or read what each role
   does in <a href="/roles/">every role explained</a>.</p>
   <div class="actions">
-    <a class="btn btn-primary" href="{C.PLAY}">Play with {n} players</a>
+    <a class="btn btn-primary" href="{DEALER}?players={n}">Deal for {n} players</a>
     <a class="btn btn-ghost" href="/how-to-play/">The rules</a>
   </div>
 </section>
@@ -1362,26 +1413,31 @@ def build_about() -> None:
 <section class="hero">
   <p class="eyebrow">About</p>
   <h1>About RPS Mafia</h1>
-  <p class="lede">RPS Mafia is free online Mafia with voice built in, for five to twelve players,
-  played in the browser on a phone or a computer.</p>
+  <p class="lede">RPS Mafia is two free things in your browser: a <a href="{DEALER}">role
+  generator</a> that deals Mafia cards in secret at your own table, and an online game with voice
+  built in.</p>
 </section>
 
 <section>
   <h2>What it is</h2>
   <p>Mafia is a social deduction game: a hidden team of killers sits among the town, and the town
-  has to argue its way to them before it is outnumbered. In RPS Mafia the server runs the table. It
-  deals the roles, narrates the night, decides who may speak and when, and tells each player only
-  what they are entitled to know, so nobody has to sit out as the moderator.</p>
-  <p>There is nothing to install and nothing to buy, and no advantage anyone can pay for. The game
-  is in early access: it is real and playable, but features change and a scheduled game night does
+  has to argue its way to them before it is outnumbered.</p>
+  <p>Around one table, the role generator replaces the paper cards: pass one phone, and each of 3 to
+  30 players sees only their own role. A person runs the game. Online, for five to twelve players,
+  the server runs the table. It deals the roles, narrates the night, decides who may speak and when,
+  and tells each player only what they are entitled to know, so nobody has to sit out as the
+  moderator.</p>
+  <p>There is nothing to install and nothing to buy, and no advantage anyone can pay for. The online
+  game is in early access: it is real and playable, but features change and a scheduled game night does
   not always fill.</p>
 </section>
 
 <section>
   <h2>Who it is for</h2>
-  <p>Groups who want to play Mafia together without setting up a separate call, and players with no
-  group at all, who can reserve a seat at a <a href="/game-nights/">game night</a> and be matched
-  into a full table in their language. Players need to be 13 or over. New to the game? Start with
+  <p>Groups in one room who want their roles dealt fairly, groups who are apart and want to play
+  without setting up a separate call, and adults with no group at all, who can reserve a seat at a
+  <a href="/game-nights/">game night</a> and be matched into a full table in their language. Online
+  players need to be 13 or over, and 18 or over for game nights. New to the game? Start with
   <a href="/how-to-play/">how to play</a>.</p>
 </section>
 
@@ -1405,8 +1461,8 @@ def build_about() -> None:
     write("about/index.html", layout(
         path="/about/",
         title="About RPS Mafia — Who Makes It | RPS Mafia",
-        description="What RPS Mafia is, who it is for, and who makes it: free browser Mafia with "
-                    "voice built in, from NeuEra Apps LLC, a small US company.",
+        description="What RPS Mafia is, who it is for, and who makes it: a free Mafia role "
+                    "generator and online game from NeuEra Apps LLC, a small US company.",
         body=body, trail=[("/", "Home"), ("", "About")],
         ld=[about_ld], priority="0.5",
     ))
@@ -1575,7 +1631,7 @@ def build_generator() -> None:
                     "your browser.",
         body=body,
         trail=[("/", "Home"), ("", "Role generator")],
-        priority="0.8", nav_current="/tools/role-generator/",
+        priority="0.8", nav_current=DEALER,
         head_extra=tool_head(),
     ))
 
@@ -1840,7 +1896,7 @@ def build_404() -> None:
   <h1>Nothing here.</h1>
   <p class="lede">That page does not exist — but the game does.</p>
   <div class="actions">
-    <a class="btn btn-primary" href="{C.PLAY}">Play Mafia</a>
+    <a class="btn btn-primary" href="{DEALER}">Deal roles</a>
     <a class="btn btn-ghost" href="/">Back to the start</a>
   </div>
   <p><a href="/how-to-play/">How to play</a> · <a href="/roles/">Roles</a> ·
