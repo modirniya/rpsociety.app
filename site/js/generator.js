@@ -65,12 +65,13 @@
     if (S.comp) S.comp = D.prune(S.comp, roles());
     if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = D.suggested(S.n);
     S.names = sizeNames(S.n);
-    askedFor();
+    if (S.stage === "setup") askedFor();
   }
 
   /** "Deal these roles" on a setup page opens the tool at that size (?players=8), with the game's
    *  own deal. The group's names stay, and so does the table they had, one tap away. A deal in
-   *  progress is never touched: the new size waits in setup behind it. */
+   *  progress is never touched, nor is what "Deal again" deals: the new size waits, in the address,
+   *  until the tool is back in setup. */
   function askedFor() {
     var m = /[?&]players=(\d{1,2})(?:&|$)/.exec(location.search);
     if (!m) return;
@@ -101,7 +102,9 @@
   function saved() { try { return localStorage.getItem(LS_DEAL); } catch (e) { return seen; } }
   function catchUp() {
     if (saved() === seen) return false;
-    calm(); loadDeal(); render();
+    calm(); loadDeal();
+    if (S.stage === "setup") askedFor();
+    render();
     return true;
   }
 
@@ -308,6 +311,7 @@
   function toSetup() {
     S.stage = "setup"; S.players = null; S.dealIndex = 0;
     calm();
+    askedFor();
     render();
   }
 
