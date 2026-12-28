@@ -342,6 +342,10 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-cover{border-radius:18px;border:1px dashed var(--line);background:var(--raised-2);min-height:300px;display:flex;
   flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;gap:10px}
 .rt .rt-cover .rt-hint{max-width:26ch}
+.rt,.rt .btn{overflow-wrap:anywhere}
+.rt .btn{max-width:100%}
+.rt .rt-list li>span{min-width:0}
+.rt .rt-list .rt-pill{white-space:normal}
 .rt .rt-who{font-size:1.875rem;font-weight:800;letter-spacing:-.01em;line-height:1.1}
 .rt .rt-card{border-radius:18px;border:1px solid;min-height:300px;display:flex;flex-direction:column;
   align-items:center;justify-content:center;text-align:center;padding:26px 20px;gap:8px}

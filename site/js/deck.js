@@ -103,13 +103,13 @@
     custom = custom || {};
     var over = custom.overrides || {};
     var out = BUILTIN_ORDER.map(function (id) {
-      var edited = !!over[id];
+      var edited = !!over[id] && typeof over[id].name === "string";
       var r = normalize(id, edited ? over[id] : BUILTIN[id]);
       r.builtin = true;
       r.edited = edited;
       return r;
     });
-    (custom.roles || []).forEach(function (c) {
+    (Array.isArray(custom.roles) ? custom.roles : []).forEach(function (c) {
       if (!c || typeof c.id !== "string" || !/^c[0-9a-z]{1,16}$/.test(c.id)) return;
       var r = normalize(c.id, c);
       r.builtin = false;
@@ -246,6 +246,18 @@
     });
   }
 
+  /** The players of a stored deal, or null if it is not one this page can show. */
+  function goodPlayers(players) {
+    if (!Array.isArray(players) || !players.length || players.length > MAX) return null;
+    var good = players.every(function (p) {
+      var c = p && p.card;
+      return c && typeof c.name === "string" && SIDES.indexOf(c.side) !== -1 && /^#[0-9a-fA-F]{6}$/.test(c.color || "");
+    });
+    return good ? players.map(function (p, i) {
+      return Object.assign({}, p, { id: i, name: typeof p.name === "string" && p.name ? p.name : "Player " + (i + 1) });
+    }) : null;
+  }
+
   /** Who this player is shown as their team: everyone else on the same side whose card also knows
    *  its team. A Mafia sees the other Mafia; two custom Lovers on the Independent side see each
    *  other; a lone Serial Killer, whose card does not know its team, sees nobody and is seen by
@@ -264,6 +276,6 @@
     normalize: normalize, catalog: catalog, byId: byId, newId: newId,
     standard: standard, suggested: suggested, total: total, isStandard: isStandard,
     prune: prune, fitWithCitizens: fitWithCitizens, sides: sides, problems: problems,
-    shuffle: shuffle, deal: deal, teammates: teammates,
+    shuffle: shuffle, deal: deal, goodPlayers: goodPlayers, teammates: teammates,
   };
 });
