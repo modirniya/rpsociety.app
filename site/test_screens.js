@@ -353,6 +353,43 @@ test("the timer keeps time while the sheet is covered, can be paused, and stops 
   assert.deepEqual(page.errors, []);
 });
 
+test("time's up is heard and felt, and the screen stays on only while the sheet is open", async () => {
+  const page = await phone({ clock: true });
+  await page.addInitScript(() => {
+    // Listen in on whatever is sent to the speaker, and note what the phone is asked to do.
+    window.asked = { buzz: [], awake: 0 };
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) {
+        window.ear ||= new AnalyserNode(this.context, { fftSize: 32768 });
+        connect.call(this, window.ear);
+      }
+      return connect.call(this, to, ...rest);
+    };
+    navigator.vibrate = (p) => { window.asked.buzz.push(p); return true; };
+    Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { window.asked.awake++; return { release: async () => { window.asked.awake--; } }; } } });
+  });
+  await open(page); await startDeal(page); await passAll(page);
+  await page.locator("#rt-showall").hover(); await page.mouse.down(); await page.clock.runFor(1000); await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.asked.awake), 1, "kept on while the sheet is open");
+  while (await page.locator("#rt-step-next").count()) await page.click("#rt-step-next");
+  await page.click('[data-mins="1"]'); await page.clock.runFor(59000);
+  assert.deepEqual(await page.evaluate(() => [!!window.ear, window.asked.buzz.length]), [false, 0], "silent until time is up");
+  await page.clock.runFor(2000);
+  await page.waitForTimeout(500);
+  const heard = await page.evaluate(() => {
+    const wave = new Float32Array(window.ear.fftSize), notes = new Float32Array(window.ear.frequencyBinCount);
+    window.ear.getFloatTimeDomainData(wave); window.ear.getFloatFrequencyData(notes);
+    return { loud: Math.max(...wave), pitch: notes.indexOf(Math.max(...notes)) * window.ear.context.sampleRate / window.ear.fftSize };
+  });
+  assert.ok(heard.loud > 0.1, `loud enough to hear: ${heard.loud}`);
+  assert.ok(Math.abs(heard.pitch - 880) < 20, `the note it should be: ${heard.pitch} Hz`);
+  assert.equal(await page.evaluate(() => window.asked.buzz.length), 1, "one buzz");
+  await page.click("#rt-hideall");
+  assert.equal(await page.evaluate(() => window.asked.awake), 0, "the screen may sleep once it is covered");
+  assert.deepEqual(page.errors, []);
+});
+
 test("a group's own role is woken when the group said so, by its own name", async () => {
   const page = await phone();
   await open(page); await page.click("#rt-roles"); await page.click("#rt-add");
