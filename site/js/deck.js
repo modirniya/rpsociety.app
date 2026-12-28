@@ -56,6 +56,39 @@
     "doctor", "detective", "sniper", "die_hard", "mayor", "psychiatrist", "citizen",
   ];
 
+  // Werewolf is the same game in other clothes: the werewolves sit where the mafia do, and the
+  // village where the town does. Classic roles, as most groups play them.
+  var WEREWOLF = {
+    w_werewolf: { name: "Werewolf", side: "mafia", color: "#C62828", icon: "🐺",
+      blurb: "Each night, choose one villager together with the other werewolves. By day, pass for a villager." },
+    w_seer: { name: "Seer", side: "town", color: "#5E35B1", icon: "🔮", wakes: "night",
+      blurb: "Each night, point at one player and learn whether they are a werewolf." },
+    w_doctor: { name: "Doctor", side: "town", color: "#43A047", icon: "🩺", wakes: "night",
+      blurb: "Each night, protect one player from the werewolves." },
+    w_witch: { name: "Witch", side: "town", color: "#00897B", icon: "🧪", wakes: "night",
+      blurb: "You have two potions, each used once in the game: one saves tonight's victim, one kills any player." },
+    w_hunter: { name: "Hunter", side: "town", color: "#6D4C41", icon: "🏹",
+      blurb: "When you die, by night or by vote, take one other player with you." },
+    w_cupid: { name: "Cupid", side: "town", color: "#EF5350", icon: "💘", wakes: "first",
+      blurb: "On the first night, choose two lovers. If one of them dies, the other dies too." },
+    w_mason: { name: "Mason", side: "town", color: "#1E88E5", icon: "🤝", wakes: "first", knowsTeam: true,
+      blurb: "You know the other Masons, and you know they are not werewolves. Deal at least two." },
+    w_tanner: { name: "Tanner", side: "independent", color: "#F57C00", icon: "🎭",
+      blurb: "You win only if the village votes you out." },
+    w_villager: { name: "Villager", side: "town", color: "#78909C", icon: "🏡",
+      blurb: "No powers. Listen, argue, and vote out the werewolves." },
+  };
+  Object.keys(WEREWOLF).forEach(function (id) { BUILTIN[id] = WEREWOLF[id]; });
+
+  // `filler` is the role that takes up the slack when a table grows or shrinks.
+  var GAMES = {
+    mafia: { name: "Mafia", sides: SIDE_NAMES, order: BUILTIN_ORDER, filler: "citizen" },
+    werewolf: { name: "Werewolf", sides: { town: "Village", mafia: "Werewolves", independent: "Independent" },
+      order: Object.keys(WEREWOLF), filler: "w_villager" },
+  };
+  var GAME_IDS = ["mafia", "werewolf"];
+  function game(id) { return GAMES[id] || GAMES.mafia; }
+
   // The game's own distribution at every size it runs. Outside five to twelve there is no
   // standard, only a suggestion (see suggested()).
   var STANDARD = {
@@ -75,6 +108,7 @@
   ["dr_lecter", "negotiator", "doctor", "detective", "sniper", "psychiatrist"].forEach(function (id) { BUILTIN[id].wakes = "night"; });
 
   // What the narrator reads out. {name} is a role or a side.
+  // Strict JSON between the braces: site/build.py reads it for the narrator script page.
   var LINES = {
     "close": "Everyone, close your eyes.",
     "open": "Everyone, open your eyes.",
@@ -86,7 +120,12 @@
     "doctor": "Doctor, open your eyes. Choose who to protect tonight. Close your eyes.",
     "detective": "Detective, open your eyes. Point at the player you want to investigate. Close your eyes.",
     "sniper": "Sniper, open your eyes. Choose whether to shoot, and whom. Close your eyes.",
-    "psychiatrist": "Psychiatrist, open your eyes. Choose who is silenced tomorrow. Close your eyes."
+    "psychiatrist": "Psychiatrist, open your eyes. Choose who is silenced tomorrow. Close your eyes.",
+    "w_seer": "Seer, open your eyes. Point at the player you want to know about. Close your eyes.",
+    "w_doctor": "Doctor, open your eyes. Choose who to protect tonight. Close your eyes.",
+    "w_witch": "Witch, open your eyes. This is tonight's victim. Will you save them? Will you use your poison? Close your eyes.",
+    "w_cupid": "Cupid, open your eyes. Point at the two players who fall in love. Close your eyes.",
+    "w_mason": "Masons, open your eyes and find each other. Masons, close your eyes."
   };
 
   var MIN = 3, MAX = 30;
@@ -119,15 +158,17 @@
    * Every role on offer: the built-ins (with any edits the group made to them) and the group's own.
    * `custom` is {overrides: {builtinId: fields}, roles: [{id, ...fields}]}. Returns an ordered
    * list; each entry says whether it is built in and whether it has been changed from the original.
+   * `g` is the game, "mafia" unless said otherwise.
    */
-  function catalog(custom) {
+  function catalog(custom, g) {
     custom = custom || {};
     var over = custom.overrides || {};
-    var out = BUILTIN_ORDER.map(function (id) {
+    var out = game(g).order.map(function (id) {
       var edited = !!over[id] && typeof over[id].name === "string";
       var r = normalize(id, edited ? over[id] : BUILTIN[id]);
       r.builtin = true;
       r.edited = edited;
+      r.sideName = game(g).sides[r.side];
       return r;
     });
     (Array.isArray(custom.roles) ? custom.roles : []).forEach(function (c) {
@@ -135,6 +176,7 @@
       var r = normalize(c.id, c);
       r.builtin = false;
       r.edited = false;
+      r.sideName = game(g).sides[r.side];
       out.push(r);
     });
     return out;
@@ -166,13 +208,26 @@
 
   /** The game's own deal where it has one; otherwise about a quarter mafia, a Doctor and a
    *  Detective once there is room for them, and Citizens for the rest. */
-  function suggested(n) {
+  function suggested(n, g) {
     n = clamp(n | 0, MIN, MAX);
+    if (g === "werewolf") return suggestedWerewolf(n);
     var s = standard(n);
     if (s) return s;
     if (n < 5) return { mafia: 1, citizen: n - 1 };
     var killers = Math.max(2, Math.round(n / 4));
     return { godfather: 1, mafia: killers - 1, doctor: 1, detective: 1, citizen: n - killers - 2 };
+  }
+
+  /** There is no standard Werewolf table. This is the usual shape: roughly one werewolf to four or
+   *  five players, a Seer, and more village powers as there is room for them. */
+  function suggestedWerewolf(n) {
+    var out = { w_werewolf: n < 7 ? 1 : n < 12 ? 2 : n < 16 ? 3 : Math.round(n / 4.5) };
+    if (n >= 4) out.w_seer = 1;
+    if (n >= 6) out.w_doctor = 1;
+    if (n >= 8) out.w_hunter = 1;
+    if (n >= 10) out.w_witch = 1;
+    out.w_villager = n - total(out);
+    return out;
   }
 
   function total(comp) {
@@ -188,15 +243,15 @@
     return Object.keys(keys).every(function (k) { return (c[k] | 0) === (comp[k] | 0); });
   }
 
-  /** A custom table resized to `n`: Citizens are added or taken away to match, and nothing else
+  /** A custom table resized to `n`: Citizens (or Villagers) are added or taken away to match, and nothing else
    *  is touched. If there are not enough Citizens to remove, the count is left short of matching
    *  and problems() says so. */
-  function fitWithCitizens(comp, n) {
-    var out = {};
+  function fitWithCitizens(comp, n, g) {
+    var out = {}, f = game(g).filler;
     Object.keys(comp || {}).forEach(function (k) { if (comp[k] | 0) out[k] = comp[k] | 0; });
     var diff = n - total(out);
-    var citizens = (out.citizen | 0) + Math.max(diff, -(out.citizen | 0));
-    if (citizens > 0) out.citizen = citizens; else delete out.citizen;
+    var citizens = (out[f] | 0) + Math.max(diff, -(out[f] | 0));
+    if (citizens > 0) out[f] = citizens; else delete out[f];
     return out;
   }
 
@@ -264,7 +319,7 @@
       return {
         id: i, name: name,
         card: { id: r.id, name: r.name, side: r.side, color: r.color, icon: r.icon, blurb: r.blurb, knowsTeam: r.knowsTeam,
-          wakes: r.wakes, order: r.order },
+          wakes: r.wakes, order: r.order, sideName: r.sideName },
       };
     });
   }
@@ -326,7 +381,7 @@
     }
     if (n === 1) roles("first");
     var team = players.filter(function (p) { return p.card.side === "mafia" && p.card.knowsTeam; });
-    if (team.length) add("team", SIDE_NAMES.mafia, n === 1 && team.length > 1 ? LINES.meet : LINES.team, team);
+    if (team.length) add("team", team[0].card.sideName || SIDE_NAMES.mafia, n === 1 && team.length > 1 ? LINES.meet : LINES.team, team);
     roles("night");
     steps.push({ key: "open", name: null, line: LINES.open, players: [], dead: false });
     return steps;
@@ -358,7 +413,8 @@
       var plain = own && ["name", "side", "color", "icon", "blurb", "knowsTeam"].every(function (k) { return own[k] === c[k]; });
       return JSON.stringify([
         CARD_VERSION, Math.floor(at / 60000), q.name,
-        plain ? c.id : [c.name, SIDES.indexOf(c.side), c.color, c.icon, c.blurb],
+        plain ? c.id : [c.name, SIDES.indexOf(c.side), c.color, c.icon, c.blurb,
+          c.sideName === GAMES.werewolf.sides[c.side] && c.side !== "independent" ? 1 : 0],
         teammates(players, q).map(function (m) { return m.name; }), filler,
       ]);
     }
@@ -378,8 +434,10 @@
       if (typeof raw === "string") {
         if (!Object.prototype.hasOwnProperty.call(BUILTIN, raw)) return null;
         card = normalize(raw, BUILTIN[raw]);
+        card.sideName = game(WEREWOLF[raw] ? "werewolf" : "mafia").sides[card.side];
       } else if (Array.isArray(raw)) {
         card = normalize("x", { name: raw[0], side: SIDES[raw[1]], color: raw[2], icon: raw[3], blurb: raw[4] });
+        card.sideName = game(GAME_IDS[raw[5]]).sides[card.side];
       } else return null;
       return {
         at: a[1] * 60000, name: str(a[2], PLAYER_MAX), card: card,
@@ -390,7 +448,7 @@
 
   return {
     SIDES: SIDES, SIDE_NAMES: SIDE_NAMES, COLORS: COLORS, SIDE_COLOR: SIDE_COLOR,
-    WAKES: WAKES, WAKE_NAMES: WAKE_NAMES, LINES: LINES, nightSteps: nightSteps,
+    GAMES: GAMES, GAME_IDS: GAME_IDS, WAKES: WAKES, WAKE_NAMES: WAKE_NAMES, LINES: LINES, nightSteps: nightSteps,
     BUILTIN: BUILTIN, BUILTIN_ORDER: BUILTIN_ORDER, STANDARD: STANDARD,
     MIN: MIN, MAX: MAX, NAME_MAX: NAME_MAX, BLURB_MAX: BLURB_MAX, ICON_MAX: ICON_MAX,
     normalize: normalize, catalog: catalog, byId: byId, newId: newId,

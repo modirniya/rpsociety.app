@@ -29,7 +29,7 @@ describe("in WebKit", { skip: missing ? `WebKit was NOT tested: install ${missin
   test("the screen is a phone's, and no page is wider than it", async () => {
     await fresh();
     assert.deepEqual(await iphone.run("return [innerWidth, innerHeight, devicePixelRatio];"), [390, 844, 3]);
-    for (const url of ["/", TOOL, "/card/", "/setups/"]) {
+    for (const url of ["/", TOOL, "/card/", "/setups/", "/tools/werewolf-role-generator/", "/narrator-script/", "/printable-cards/"]) {
       await iphone.goto(site.base + url);
       assert.ok(await iphone.run("return document.documentElement.scrollWidth <= innerWidth;"), url);
     }

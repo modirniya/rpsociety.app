@@ -26,8 +26,10 @@
 
   var S = {
     stage: "setup",            // setup | deal
+    game: "mafia",             // mafia | werewolf
     n: 8, names: [], comp: null,
     custom: { overrides: {}, roles: [] },
+    shelf: {},                 // the other game's table and roles, while this one is on
     rolesOpen: false,
     editing: null,             // a role id, "new", or null
     draft: null,               // the role being edited
@@ -45,7 +47,9 @@
   var clockTimer = null, sound = null, awake = null;
   var hideTimer = null, hideLeft = 0, pressTimer = null;
 
-  function roles() { return D.catalog(S.custom); }
+  function roles() { return D.catalog(S.custom, S.game); }
+  function suggested(n) { return D.suggested(n, S.game); }
+  function sideName(side) { return D.GAMES[S.game].sides[side]; }
   function nameAt(i) { return (S.names[i] || "").trim() || "Player " + (i + 1); }
   function sizeNames(n) {
     var out = [];
@@ -67,20 +71,31 @@
       if (g.custom && typeof g.custom === "object") {
         S.custom = { overrides: g.custom.overrides || {}, roles: Array.isArray(g.custom.roles) ? g.custom.roles : [] };
       }
+      if (D.GAMES[g.game]) S.game = g.game;
+      if (g.shelf && typeof g.shelf === "object") S.shelf = g.shelf;
     }
     loadDeal();
     try { LS_OLD.forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* fine */ }
 
     if (S.comp) S.comp = D.prune(S.comp, roles());
-    if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = D.suggested(S.n);
+    if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = suggested(S.n);
     S.names = sizeNames(S.n);
-    if (S.stage === "setup") askedFor();
+    arrive();
+  }
+
+  /** What the page itself, or the link to it, asks for: which game, and which size. It waits until
+   *  the tool is in setup, so opening a page never changes what "Deal again" deals. */
+  var arrived = false;
+  function arrive() {
+    if (arrived || S.stage !== "setup") return;
+    arrived = true;
+    if (root.dataset.game) playGame(root.dataset.game);
+    askedFor();
   }
 
   /** "Deal these roles" on a setup page opens the tool at that size (?players=8), with the game's
    *  own deal. The group's names stay, and so does the table they had, one tap away. A deal in
-   *  progress is never touched, nor is what "Deal again" deals: the new size waits, in the address,
-   *  until the tool is back in setup. */
+   *  progress is never touched: the new size waits, in the address, until the tool is back in setup. */
   function askedFor() {
     var m = /[?&]players=(\d{1,2})(?:&|$)/.exec(location.search);
     if (!m) return;
@@ -88,8 +103,23 @@
     var n = Number(m[1]);
     if (n < D.MIN || n > D.MAX) return;
     var custom = !D.isStandard(S.comp, S.n) && !isSuggested();
-    if (custom) S.before = { n: S.n, names: S.names, comp: S.comp };
-    S.n = n; S.names = sizeNames(n); S.comp = D.suggested(n);
+    if (custom) S.before = { n: S.n, names: S.names, comp: S.comp, game: S.game };
+    playGame(root.dataset.game || "mafia");
+    S.n = n; S.names = sizeNames(n); S.comp = suggested(n);
+  }
+
+  /** Switch between Mafia and Werewolf. Each keeps its own roles and table; players are shared. */
+  function playGame(g) {
+    if (g === S.game || !D.GAMES[g]) return;
+    S.shelf[S.game] = { n: S.n, comp: S.comp, custom: S.custom };
+    var was = S.shelf[g];
+    delete S.shelf[g];
+    S.game = g;
+    S.custom = { overrides: was && was.custom && was.custom.overrides || {}, roles: was && was.custom && Array.isArray(was.custom.roles) ? was.custom.roles : [] };
+    S.comp = was ? D.prune(was.comp, roles()) : null;
+    if (!S.comp || !D.total(S.comp) || same(S.comp, suggested(was.n))) S.comp = suggested(S.n);
+    else S.comp = D.fitWithCitizens(S.comp, S.n, g);
+    S.editing = null; S.draft = null;
   }
 
   /** The deal in progress, if this browser has one. */
@@ -114,14 +144,14 @@
   function catchUp() {
     if (saved() === seen) return false;
     calm(); loadDeal();
-    if (S.stage === "setup") askedFor();
+    arrive();
     render();
     return true;
   }
 
   function save() {
     try {
-      localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom }));
+      localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom, game: S.game, shelf: S.shelf }));
       if (S.stage === "setup") localStorage.removeItem(LS_DEAL);
       else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex + (S.revealed && isTheirTurn() ? 1 : 0), mode: S.mode, dealtAt: S.dealtAt, sheet: S.sheet }));
     } catch (e) { /* private mode — the tool still works for this visit */ }
@@ -138,17 +168,15 @@
     // Follow the size while the deal is still the default one. Once the group has made it their
     // own, keep their roles and let Citizens take up the difference — added as the table grows,
     // removed first as it shrinks — so thirty players is not thirty taps.
-    if (wasStandard) S.comp = D.suggested(n);
-    else S.comp = D.fitWithCitizens(S.comp, n);
+    if (wasStandard) S.comp = suggested(n);
+    else S.comp = D.fitWithCitizens(S.comp, n, S.game);
     render();
   }
 
-  function isSuggested() {
-    var s = D.suggested(S.n), c = S.comp || {};
-    var keys = {};
-    Object.keys(s).concat(Object.keys(c)).forEach(function (k) { keys[k] = 1; });
-    return Object.keys(keys).every(function (k) { return (s[k] | 0) === (c[k] | 0); });
+  function same(a, b) {
+    return Object.keys(a).concat(Object.keys(b)).every(function (k) { return (a[k] | 0) === (b[k] | 0); });
   }
+  function isSuggested() { return same(suggested(S.n), S.comp || {}); }
 
   function bump(k, d) {
     var v = (S.comp[k] | 0) + d;
@@ -185,7 +213,8 @@
       S.custom.roles.push(Object.assign({ id: id }, fields));
       // A new role takes a Citizen's seat when there is one, so the count still adds up.
       S.comp[id] = 1;
-      if ((S.comp.citizen | 0) > 0) { S.comp.citizen -= 1; if (!S.comp.citizen) delete S.comp.citizen; }
+      var f = D.GAMES[S.game].filler;
+      if ((S.comp[f] | 0) > 0) { S.comp[f] -= 1; if (!S.comp[f]) delete S.comp[f]; }
     } else if (D.BUILTIN[S.editing]) {
       S.custom.overrides[S.editing] = fields;
     } else {
@@ -208,7 +237,7 @@
   function viewEditor(r) {
     var d = S.draft, isNew = S.editing === "new";
     var sides = D.SIDES.map(function (s) {
-      return '<button type="button" class="rt-seg' + (d.side === s ? " on" : "") + '" data-side="' + s + '" aria-pressed="' + (d.side === s) + '">' + D.SIDE_NAMES[s] + "</button>";
+      return '<button type="button" class="rt-seg' + (d.side === s ? " on" : "") + '" data-side="' + s + '" aria-pressed="' + (d.side === s) + '">' + sideName(s) + "</button>";
     }).join("");
     var colors = D.COLORS.map(function (c) {
       return '<button type="button" class="rt-dot' + (d.color === c ? " on" : "") + '" data-color="' + c + '" style="background:' + c + '" aria-label="Colour ' + c + '" aria-pressed="' + (d.color === c) + '"></button>';
@@ -224,11 +253,11 @@
       '<label class="rt-f"><span>What the card says</span><textarea data-draft="blurb" dir="auto" rows="3" maxlength="' + D.BLURB_MAX + '" placeholder="Optional. Players read this when they see their role.">' + esc(d.blurb) + "</textarea></label>" +
       '<div class="rt-f"><span>Side</span><div class="rt-segs" role="group" aria-label="Side">' + sides + "</div></div>" +
       '<label class="rt-check"><input type="checkbox" id="rt-e-team"' + (d.knowsTeam ? " checked" : "") + "> Shown their teammates</label>" +
-      '<p class="rt-hint">A player with this role sees everyone else on the same side who is also shown theirs — how the mafia find each other, or two lovers do.</p>' +
+      '<p class="rt-hint">A player with this role sees everyone else on the same side who is also shown theirs — how the ' + sideName("mafia").toLowerCase() + ' find each other, or two lovers do.</p>' +
       '<div class="rt-f"><span>Woken at night</span><div class="rt-segs" role="group" aria-label="Woken at night">' + D.WAKES.map(function (w) {
         return '<button type="button" class="rt-seg' + (d.wakes === w ? " on" : "") + '" data-wakes="' + w + '" aria-pressed="' + (d.wakes === w) + '">' + D.WAKE_NAMES[w] + "</button>";
       }).join("") + "</div></div>" +
-      '<p class="rt-hint">Only for the host’s sheet, which lists who to wake. The mafia already wake together.</p>' +
+      '<p class="rt-hint">Only for the host’s sheet, which lists who to wake. The ' + sideName("mafia").toLowerCase() + ' already wake together.</p>' +
       '<div class="actions"><button type="button" class="btn btn-primary" id="rt-e-save">' + (isNew ? "Add this role" : "Save") + "</button>" +
       '<button type="button" class="btn btn-ghost" id="rt-e-cancel">Cancel</button>' + extra + "</div></div>";
   }
@@ -238,7 +267,7 @@
       if (S.editing === r.id) return '<div class="rt-role rt-role-open">' + viewEditor(r) + "</div>";
       var tag = r.builtin ? (r.edited ? " <em>edited</em>" : "") : " <em>yours</em>";
       return '<div class="rt-role"><span class="rt-swatch" style="background:' + r.color + '">' + txt(r.icon) + "</span>" +
-        '<div class="rt-role-t"><b>' + txt(r.name) + tag + "</b>" + sideTag(r.side) +
+        '<div class="rt-role-t"><b>' + txt(r.name) + tag + "</b>" + sideTag(r) +
         (r.blurb ? "<small>" + txt(r.blurb) + "</small>" : "") + "</div>" +
         '<div class="rt-role-c"><div class="rt-count"><button type="button" data-bump="' + r.id + ':-1" aria-label="fewer ' + esc(r.name) + '">−</button>' +
         "<b>" + (S.comp[r.id] | 0) + '</b><button type="button" data-bump="' + r.id + ':1" aria-label="more ' + esc(r.name) + '">+</button></div>' +
@@ -249,7 +278,7 @@
       : '<button type="button" class="btn btn-ghost rt-add" id="rt-add">+ Add your own role</button>';
     return '<div class="rt-roles">' + rows + add + "</div>" +
       '<div class="rt-presets"><button type="button" class="btn btn-ghost" id="rt-standard">' +
-      (D.standard(S.n) ? "Back to the game's deal for " + S.n : "Back to the suggested deal") + "</button></div>";
+      (S.game === "mafia" && D.standard(S.n) ? "Back to the game's deal for " + S.n : "Back to the suggested deal") + "</button></div>";
   }
 
   function viewSetup() {
@@ -268,11 +297,14 @@
     var summary = errs.length
       ? '<li class="error">' + esc(errs[0]) + "</li>"
       : '<li class="ok">' + D.SIDES.filter(function (s) { return sd[s]; }).map(function (s) {
-          return sd[s] + " " + D.SIDE_NAMES[s].toLowerCase();
+          return sd[s] + " " + sideName(s).toLowerCase();
         }).join(" · ") + "</li>";
 
     return '<div class="rt-stage"><span class="rt-step">1 · Set up the table</span></div>' +
       (S.before ? '<p class="rt-note">Set to the deal for ' + S.n + '. <button type="button" class="rt-link" id="rt-before">Use my last table instead (' + S.before.n + " players)</button></p>" : "") +
+      '<div class="rt-segs rt-games" role="group" aria-label="Game">' + D.GAME_IDS.map(function (g) {
+        return '<button type="button" class="rt-seg' + (S.game === g ? " on" : "") + '" data-game="' + g + '" aria-pressed="' + (S.game === g) + '">' + D.GAMES[g].name + "</button>";
+      }).join("") + "</div>" +
       '<div class="rt-stepper"><button type="button" id="rt-minus" aria-label="fewer players">−</button>' +
       '<div><small>Players</small><b>' + S.n + "</b></div>" +
       '<button type="button" id="rt-plus" aria-label="more players">+</button><span class="rt-range">' + D.MIN + "–" + D.MAX + "</span></div>" +
@@ -303,7 +335,7 @@
   function toSetup() {
     S.stage = "setup"; S.players = null; S.dealIndex = 0; S.sheet = null; undo = [];
     calm();
-    askedFor();
+    arrive();
     render();
   }
 
@@ -519,7 +551,7 @@
     var living = S.players.filter(function (p) { return !isDead(p.id); });
     var bySide = D.SIDES.map(function (side) {
       var k = living.filter(function (p) { return p.card.side === side; }).length;
-      return S.players.some(function (p) { return p.card.side === side; }) ? k + " " + D.SIDE_NAMES[side].toLowerCase() : "";
+      return S.players.some(function (p) { return p.card.side === side; }) ? k + " " + V.sideName(S.players.find(function (p) { return p.card.side === side; }).card).toLowerCase() : "";
     }).filter(Boolean).join(" · ");
     var rows = S.players.map(function (p) {
       var x = isDead(p.id);
@@ -545,7 +577,7 @@
       '<p class="rt-say">“' + txt(t.line) + "”</p>" +
       (who ? '<p class="rt-hint">Wakes: <b>' + who + "</b></p>" : "") +
       (t.dead ? '<p class="rt-hint rt-warnline">Nobody alive has this role. Read it out anyway and wait a moment, or the table learns who died.</p>' : "") +
-      (t.key === "team" && g.n === 1 && t.players.length > 1 ? '<p class="rt-hint">In RPS Mafia nobody is killed on the first night. If your group kills from the start, ask them to choose now.</p>' : "") +
+      (t.key === "team" && g.n === 1 && t.players.length > 1 ? '<p class="rt-hint">' + (t.name === "Mafia" ? "In RPS Mafia nobody is killed on the first night. " : "") + 'If your group kills from the start, ask them to choose now.</p>' : "") +
       (t.blurb && !t.dead ? '<p class="rt-hint" dir="auto">' + esc(t.blurb) + "</p>" : "") +
       '<div class="actions rt-two"><button type="button" class="btn btn-ghost" id="rt-step-back"' + (i ? "" : " disabled") + ">Back</button>" +
       '<button type="button" class="btn btn-primary" id="rt-step-next">' + (after ? "Next: " + (after.name ? txt(after.name) : "wake everyone") : "Start day " + g.n) + "</button></div></div>";
@@ -665,14 +697,15 @@
 
     // setup
     if (id === "rt-before") {
-      S.n = S.before.n; S.names = S.before.names; S.comp = S.before.comp; S.before = null;
+      playGame(S.before.game); S.n = S.before.n; S.names = S.before.names; S.comp = S.before.comp; S.before = null;
       return render();
     }
+    if (d.game) { S.before = null; playGame(d.game); return render(); }
     if (id === "rt-minus") return setCount(S.n - 1);
     if (id === "rt-plus") return setCount(S.n + 1);
     if (id === "rt-roles") { S.rolesOpen = !S.rolesOpen; S.editing = null; S.draft = null; return render(); }
     if (d.bump) { var b = d.bump.split(":"); return bump(b[0], Number(b[1])); }
-    if (id === "rt-standard") { S.comp = D.suggested(S.n); return render(); }
+    if (id === "rt-standard") { S.comp = suggested(S.n); return render(); }
     if (d.edit) return startEdit(d.edit);
     if (id === "rt-add") return startEdit("new");
     if (d.side && S.draft) {

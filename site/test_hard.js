@@ -8,6 +8,7 @@ const { chromium } = require("playwright");
 const { serve } = require("./testing.js");
 
 const TOOL = "/tools/role-generator/";
+const WOLF = "/tools/werewolf-role-generator/";
 const DEAL = "rps.tool.deal.v2", GROUP = "rps.tool.group.v2";
 let site, browser;
 
@@ -21,7 +22,7 @@ async function tab(ctx) {
   page.on("pageerror", (e) => page.errors.push(String(e)));
   return page;
 }
-async function open(page) { await page.goto(site.base + TOOL); await page.waitForSelector("#tool .rt-stage"); }
+async function open(page, url = TOOL) { await page.goto(site.base + url); await page.waitForSelector("#tool .rt-stage"); }
 const text = (page) => page.locator("#tool").innerText();
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), DEAL);
 const put = (page, key, value) => page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, typeof value === "string" ? value : JSON.stringify(value)]);
@@ -109,6 +110,7 @@ test("whatever an older version or a fault left behind, the tool opens and can d
     "roles that are not a list": [GROUP, { n: 6, names: [], custom: { overrides: [], roles: "x" }, comp: { nope: 3 } }],
     "a table of nonsense counts": [GROUP, { n: 6, names: [], comp: { citizen: -4, mafia: "two", doctor: 1e9 } }],
     "an override that is empty": [GROUP, { n: 6, names: [], custom: { overrides: { mafia: null, citizen: 7 }, roles: [null, 3, { id: "c1" }] } }],
+    "another game's table that is broken": [GROUP, { n: 6, names: [], game: "werewolf", comp: null, shelf: { mafia: 5, werewolf: "x" } }],
     "half a file": [GROUP, '{"n":8,"names":["Av'],
     "a bare number": [GROUP, "42"],
     "a deal with no names": [DEAL, { players: [{ id: 0, card }, { id: 1, card }, { id: 2, card }], dealIndex: 0 }],
@@ -172,6 +174,16 @@ test("a link to another size, opened during a game, does not change what Deal ag
   assert.equal(await page.locator("[data-name]").count(), 12, "the link's size waits in setup");
   await page.click("#rt-before");
   assert.equal(await page.locator("[data-name]").count(), 8);
+});
+
+test("opening the Werewolf page during a Mafia game does not turn Deal again into Werewolf", async () => {
+  const page = await phone(); await open(page); await page.click("#rt-deal");
+  await page.goto(site.base + WOLF); await resume(page);
+  while (await page.locator("#rt-reveal").count()) { await page.click("#rt-reveal"); await page.click("#rt-hide"); }
+  await page.click('[data-ask="redeal"]'); await page.click("#rt-ask-yes");
+  assert.ok((await stored(page)).players.some((p) => p.card.id === "godfather"));
+  await page.click('[data-ask="stop"]'); await page.click("#rt-ask-yes");
+  assert.equal(await page.locator('button[data-game="werewolf"]').getAttribute("aria-pressed"), "true", "Werewolf waits in setup");
 });
 
 test("an error page or a dead connection never replaces the tool", async () => {
@@ -247,7 +259,7 @@ for (let r = 0; r < RUNS; r++) {
       // The deal draws from crypto; make that repeatable too.
       crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; a[i] = s >>> 0; } return a; };
     }, seed);
-    await open(page);
+    await open(page, seed % 2 ? WOLF : TOOL);
     let deal = null, furthest = 0;
     const steps = Number(process.env.STEPS || 120);
     try {
