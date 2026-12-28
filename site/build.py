@@ -580,6 +580,10 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-code{min-height:0;padding:14px 6px 6px;gap:6px}
 .rt .rt-code .rt-hint{margin:0 0 4px}
 .rt .rt-qr{width:min(100%,360px);height:auto;border-radius:10px;display:block}
+.rt,.rt .btn{overflow-wrap:anywhere}
+.rt .btn{max-width:100%}
+.rt .rt-list li>span{min-width:0}
+.rt .rt-list .rt-pill{white-space:normal}
 .rt .rt-who{font-size:1.875rem;font-weight:800;letter-spacing:-.01em;line-height:1.1}
 .rt .rt-card{border-radius:18px;border:1px solid;min-height:300px;display:flex;flex-direction:column;
   align-items:center;justify-content:center;text-align:center;padding:26px 20px;gap:8px}
@@ -1554,10 +1558,23 @@ self.addEventListener("fetch", function (e) {{
   if (url.origin !== location.origin) return;
   var path = url.pathname + (url.search || "");
   if (e.request.mode === "navigate" && TOOLS.indexOf(url.pathname) !== -1) {{
-    // Network first so a deploy shows up; the cached page is the fallback when there is no signal.
-    e.respondWith(fetch(e.request).then(function (r) {{
-      var copy = r.clone(); caches.open(CACHE).then(function (c) {{ c.put(url.pathname, copy); }}); return r;
-    }}).catch(function () {{ return caches.match(url.pathname); }}));
+    // Network first so a deploy shows up. The saved page answers when there is no signal, when what
+    // came back is an error, and when nothing has come back for four seconds.
+    e.respondWith(caches.match(url.pathname).then(function (saved) {{
+      var live = fetch(e.request).then(function (r) {{
+        if (!r.ok) return saved || r;
+        // Keep a newer page only if it uses the scripts saved with it, so the set always fits.
+        var copy = r.clone();
+        copy.text().then(function (html) {{
+          if (html.indexOf("?v={JS_VERSION}") === -1) return;
+          caches.open(CACHE).then(function (c) {{ c.put(url.pathname, new Response(html, {{ headers: {{ "content-type": "text/html; charset=utf-8" }} }})); }});
+        }}).catch(function () {{}});
+        return r;
+      }});
+      if (!saved) return live;
+      var late = new Promise(function (ok) {{ setTimeout(function () {{ ok(saved.clone()); }}, 4000); }});
+      return Promise.race([live.catch(function () {{ return saved; }}), late]);
+    }}));
     return;
   }}
   if (ASSETS.indexOf(path) !== -1 || ASSETS.indexOf(url.pathname) !== -1) {{

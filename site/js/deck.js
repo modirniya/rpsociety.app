@@ -124,13 +124,13 @@
     custom = custom || {};
     var over = custom.overrides || {};
     var out = BUILTIN_ORDER.map(function (id) {
-      var edited = !!over[id];
+      var edited = !!over[id] && typeof over[id].name === "string";
       var r = normalize(id, edited ? over[id] : BUILTIN[id]);
       r.builtin = true;
       r.edited = edited;
       return r;
     });
-    (custom.roles || []).forEach(function (c) {
+    (Array.isArray(custom.roles) ? custom.roles : []).forEach(function (c) {
       if (!c || typeof c.id !== "string" || !/^c[0-9a-z]{1,16}$/.test(c.id)) return;
       var r = normalize(c.id, c);
       r.builtin = false;
@@ -269,6 +269,23 @@
     });
   }
 
+  /** The players of a stored deal, or null if it is not one this page can show. */
+  function goodPlayers(players) {
+    if (!Array.isArray(players) || !players.length || players.length > MAX) return null;
+    var good = players.every(function (p) {
+      var c = p && p.card;
+      return c && typeof c.name === "string" && SIDES.indexOf(c.side) !== -1 && /^#[0-9a-fA-F]{6}$/.test(c.color || "");
+    });
+    return good ? players.map(function (p, i) {
+      // A deal from before the host's sheet doesn't say who wakes at night; the game's roles still do.
+      var was = BUILTIN_ORDER.indexOf(p.card.id), wakes = was !== -1 && BUILTIN[p.card.id].wakes || "never";
+      var card = Object.assign({}, p.card);
+      if (WAKES.indexOf(card.wakes) === -1) card.wakes = wakes;
+      if (typeof card.order !== "number") card.order = was === -1 ? BUILTIN_ORDER.length : was;
+      return Object.assign({}, p, { id: i, name: typeof p.name === "string" && p.name ? p.name : "Player " + (i + 1), card: card });
+    }) : null;
+  }
+
   /** Who this player is shown as their team: everyone else on the same side whose card also knows
    *  its team. A Mafia sees the other Mafia; two custom Lovers on the Independent side see each
    *  other; a lone Serial Killer, whose card does not know its team, sees nobody and is seen by
@@ -379,6 +396,6 @@
     normalize: normalize, catalog: catalog, byId: byId, newId: newId,
     standard: standard, suggested: suggested, total: total, isStandard: isStandard,
     prune: prune, fitWithCitizens: fitWithCitizens, sides: sides, problems: problems,
-    shuffle: shuffle, deal: deal, teammates: teammates, packCard: packCard, unpackCard: unpackCard,
+    shuffle: shuffle, deal: deal, goodPlayers: goodPlayers, teammates: teammates, packCard: packCard, unpackCard: unpackCard,
   };
 });
