@@ -149,13 +149,25 @@ a.card h3{color:var(--accent)}
 
 /* tables */
 .scroller{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:22px 0}
-table{border-collapse:collapse;width:100%;font-size:0.875rem;min-width:520px}
+table{border-collapse:collapse;width:100%;font-size:0.875rem}
 th{text-align:left;font-size:0.6562rem;letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink-faint);font-weight:600;padding:12px 15px;background:var(--raised);
   border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:12px 15px;border-bottom:1px solid var(--line-soft);vertical-align:top}
 tr:last-child td{border-bottom:none}
 td.num{font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:560px){
+  th,td{padding:11px 12px}
+  /* A table too wide for a phone becomes one block per row, each value under its own label. */
+  .stack,.stack tbody,.stack tr,.stack td{display:block}
+  .stack thead{position:absolute;left:-9999px}
+  .stack tr{padding:12px 15px;border-bottom:1px solid var(--line)}
+  .stack tr:last-child{border-bottom:0}
+  .stack td{border:0;padding:3px 0;display:grid;grid-template-columns:8.5rem 1fr;gap:10px}
+  .stack td::before{content:attr(data-th);color:var(--ink-faint);font-weight:400}
+  .stack td:first-child{display:block;font-size:1rem}
+  .stack td:first-child::before{content:none}
+}
 
 /* callout */
 .callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:18px 22px;
@@ -255,8 +267,9 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
   background:var(--raised-2);color:var(--ink);font-size:1.25rem;font-weight:700;cursor:pointer}
 .rt .rt-range{margin-left:auto;font-size:0.75rem;color:var(--ink-faint)}
 .rt .rt-chips{display:flex;flex-wrap:wrap;gap:8px}
-.rt .rt-chip input{width:118px;padding:8px 11px;border-radius:99px;border:1px solid var(--line);
-  background:var(--raised);color:var(--ink);font:inherit;font-size:0.875rem}
+/* 16px, here and in the role editor: iPhones zoom the page in on any smaller text box. */
+.rt .rt-chip input{width:132px;padding:9px 12px;border-radius:99px;border:1px solid var(--line);
+  background:var(--raised);color:var(--ink);font:inherit;font-size:max(1rem,16px)}
 .rt .rt-comp{display:flex;flex-wrap:wrap;gap:6px}
 .rt .rt-pill{font-size:0.6875rem;padding:4px 9px;border-radius:6px;font-weight:700;color:#fff;white-space:nowrap}
 .rt .rt-warn{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
@@ -294,7 +307,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-f{display:grid;gap:5px;min-width:0}
 .rt .rt-f>span{font-size:0.6875rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:700}
 .rt .rt-f input,.rt .rt-f textarea{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:9px;border:1px solid var(--line);
-  background:var(--raised-2);color:var(--ink);font:inherit;font-size:0.9375rem}
+  background:var(--raised-2);color:var(--ink);font:inherit;font-size:max(1rem,16px)}
 .rt .rt-f textarea{resize:vertical;min-height:70px}
 .rt .rt-f input[aria-invalid="true"]{border-color:var(--mafia)}
 .rt .rt-f-row{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:start}
@@ -329,10 +342,13 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-card-ds{font-size:0.875rem;color:var(--ink-dim);line-height:1.45;max-width:30ch}
 .rt .rt-card-team{font-size:0.6875rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin-top:8px}
 .rt .rt-mates{font-size:0.8438rem;background:var(--raised);border:1px solid var(--line);padding:9px 13px;border-radius:9px;margin-top:8px}
-.rt .rt-hold.holding{color:var(--accent)}
+.rt .rt-hold{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.rt .rt-hold.holding{filter:brightness(.8)}
+.rt .rt-two .btn{flex:1 1 9rem;width:auto}
 .rt .rt-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .rt .rt-list li{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;
   border:1px solid var(--line);border-radius:10px;background:var(--raised);font-size:0.875rem}
+.rt .rt-list-r{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px}
 .rt .rt-list li.x span:first-child{opacity:.45;text-decoration:line-through}
 .steps{padding-left:20px}
 .steps li{margin-bottom:10px}

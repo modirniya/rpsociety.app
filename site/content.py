@@ -322,7 +322,8 @@ FAQ_HOME = [
      "Join a game night. You reserve a slot, show up, and the server matches you into a full table "
      "of people in the same language."),
     ("How old do I need to be?",
-     "13 or over. The game asks for your date of birth the first time you open it, works out your "
+     "13 or over for a private game, and 18 or over for a game night, which seats you with "
+     "strangers. The game asks for your date of birth the first time you open it, works out your "
      "age, and then discards the date — it is never stored and never leaves your device. The "
      "reason for the limit is that this is a live voice game played with people you have not met."),
     ("Is this finished?",
@@ -363,8 +364,11 @@ FAQ_NIGHTS = [
      "No. Game nights exist precisely for people who do not have eight friends free at the same "
      "time."),
     ("How often do they run?",
-     "Every three hours, around the clock, so there is always one within a couple of hours "
-     "wherever you are."),
+     "In English, once a day at 8 PM US Central time. The other languages run twice a week, around "
+     "the weekend. You can see and reserve the nights for the next seven days."),
+    ("How old do I need to be?",
+     "18 or over. A game night seats you by voice with people you have not met. Private games that "
+     "a host invites you to are open from 13."),
     ("What if not enough people turn up?",
      "The night is called off rather than run badly, and you are offered the next slot that has "
      "room."),

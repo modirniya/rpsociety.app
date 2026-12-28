@@ -372,13 +372,25 @@ a.card h3{color:var(--accent)}
 
 /* tables */
 .scroller{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:22px 0}
-table{border-collapse:collapse;width:100%;font-size:0.875rem;min-width:520px}
+table{border-collapse:collapse;width:100%;font-size:0.875rem}
 th{text-align:left;font-size:0.6562rem;letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink-faint);font-weight:600;padding:12px 15px;background:var(--raised);
   border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:12px 15px;border-bottom:1px solid var(--line-soft);vertical-align:top}
 tr:last-child td{border-bottom:none}
 td.num{font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:560px){
+  th,td{padding:11px 12px}
+  /* A table too wide for a phone becomes one block per row, each value under its own label. */
+  .stack,.stack tbody,.stack tr,.stack td{display:block}
+  .stack thead{position:absolute;left:-9999px}
+  .stack tr{padding:12px 15px;border-bottom:1px solid var(--line)}
+  .stack tr:last-child{border-bottom:0}
+  .stack td{border:0;padding:3px 0;display:grid;grid-template-columns:8.5rem 1fr;gap:10px}
+  .stack td::before{content:attr(data-th);color:var(--ink-faint);font-weight:400}
+  .stack td:first-child{display:block;font-size:1rem}
+  .stack td:first-child::before{content:none}
+}
 
 /* callout */
 .callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:18px 22px;
@@ -478,8 +490,9 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
   background:var(--raised-2);color:var(--ink);font-size:1.25rem;font-weight:700;cursor:pointer}
 .rt .rt-range{margin-left:auto;font-size:0.75rem;color:var(--ink-faint)}
 .rt .rt-chips{display:flex;flex-wrap:wrap;gap:8px}
-.rt .rt-chip input{width:118px;padding:8px 11px;border-radius:99px;border:1px solid var(--line);
-  background:var(--raised);color:var(--ink);font:inherit;font-size:0.875rem}
+/* 16px, here and in the role editor: iPhones zoom the page in on any smaller text box. */
+.rt .rt-chip input{width:132px;padding:9px 12px;border-radius:99px;border:1px solid var(--line);
+  background:var(--raised);color:var(--ink);font:inherit;font-size:max(1rem,16px)}
 .rt .rt-comp{display:flex;flex-wrap:wrap;gap:6px}
 .rt .rt-pill{font-size:0.6875rem;padding:4px 9px;border-radius:6px;font-weight:700;color:#fff;white-space:nowrap}
 .rt .rt-warn{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
@@ -517,7 +530,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-f{display:grid;gap:5px;min-width:0}
 .rt .rt-f>span{font-size:0.6875rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:700}
 .rt .rt-f input,.rt .rt-f textarea{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:9px;border:1px solid var(--line);
-  background:var(--raised-2);color:var(--ink);font:inherit;font-size:0.9375rem}
+  background:var(--raised-2);color:var(--ink);font:inherit;font-size:max(1rem,16px)}
 .rt .rt-f textarea{resize:vertical;min-height:70px}
 .rt .rt-f input[aria-invalid="true"]{border-color:var(--mafia)}
 .rt .rt-f-row{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:start}
@@ -552,10 +565,13 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-card-ds{font-size:0.875rem;color:var(--ink-dim);line-height:1.45;max-width:30ch}
 .rt .rt-card-team{font-size:0.6875rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin-top:8px}
 .rt .rt-mates{font-size:0.8438rem;background:var(--raised);border:1px solid var(--line);padding:9px 13px;border-radius:9px;margin-top:8px}
-.rt .rt-hold.holding{color:var(--accent)}
+.rt .rt-hold{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.rt .rt-hold.holding{filter:brightness(.8)}
+.rt .rt-two .btn{flex:1 1 9rem;width:auto}
 .rt .rt-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .rt .rt-list li{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;
   border:1px solid var(--line);border-radius:10px;background:var(--raised);font-size:0.875rem}
+.rt .rt-list-r{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px}
 .rt .rt-list li.x span:first-child{opacity:.45;text-decoration:line-through}
 .steps{padding-left:20px}
 .steps li{margin-bottom:10px}
@@ -611,7 +627,8 @@ def build_home() -> None:
   <h2>No group? Join a game night.</h2>
   <p>The hardest part of Mafia has always been getting eight people free at the same time. Game
   nights solve it: reserve a seat at a scheduled table, turn up, and the server matches you into a
-  full game with other people who did the same. There is one every three hours, around the clock.</p>
+  full game with other people who did the same. In English there is one every evening at 8 PM US
+  Central time. Game nights are for players 18 and over.</p>
   <p><a href="/game-nights/">How game nights work</a></p>
 </section>
 
@@ -1132,10 +1149,10 @@ def setup_description(s: dict, town_total: int) -> str:
 def build_setups() -> None:
     rows = "".join(
         f'<tr><td class="num"><a href="/setups/{s["n"]}-players/">{s["n"]} players</a></td>'
-        f'<td>{e(", ".join(s["mafia"]))}</td>'
-        f'<td>{e(", ".join(s["town"]))}</td>'
-        f'<td class="num">{s["citizens"]}</td>'
-        f'<td class="num">{s["killers"]}</td></tr>'
+        f'<td data-th="Mafia">{e(", ".join(s["mafia"]))}</td>'
+        f'<td data-th="Town power roles">{e(", ".join(s["town"]))}</td>'
+        f'<td class="num" data-th="Citizens">{s["citizens"]}</td>'
+        f'<td class="num" data-th="Killers">{s["killers"]}</td></tr>'
         for s in C.SETUPS
     )
     hub = f"""
@@ -1147,7 +1164,7 @@ def build_setups() -> None:
 </section>
 
 <section>
-  <div class="scroller"><table>
+  <div class="scroller"><table class="stack">
     <thead><tr><th>Players</th><th>Mafia</th><th>Town power roles</th><th>Citizens</th>
     <th>Killers</th></tr></thead>
     <tbody>{rows}</tbody>
@@ -1256,18 +1273,20 @@ def build_game_nights() -> None:
     body = f"""
 <section class="hero">
   <p class="eyebrow">Game nights</p>
-  <h1>Play tonight, without a group</h1>
+  <h1>Play Mafia without a group</h1>
   <p class="lede">The hardest part of Mafia has never been the rules. It is getting eight people
   free at the same time. Game nights fix that: reserve a seat, turn up, and the server builds a full
   table around you.</p>
   <div class="actions"><a class="btn btn-primary" href="{C.PLAY}">Reserve a seat</a></div>
+  <p class="note">Game nights seat you by voice with people you have not met, so they are for
+  players 18 and over.</p>
 </section>
 
 <section>
   <h2>How it works</h2>
   <ol>
-    <li><strong>Pick a slot.</strong> There is one every three hours, around the clock, so there is
-    always a game within a couple of hours wherever you are.</li>
+    <li><strong>Pick a night.</strong> English runs once a day, at 8 PM US Central time. The other
+    languages run twice a week, around the weekend. You can reserve up to a week ahead.</li>
     <li><strong>Reserve your seat.</strong> That is the whole commitment. You can cancel, or move to
     a different slot, at any point before it starts.</li>
     <li><strong>Turn up shortly before.</strong> Being on the screen inside the check-in window is
@@ -1307,7 +1326,7 @@ def build_game_nights() -> None:
         path="/game-nights/",
         title="Play Mafia With Strangers — Game Nights | RPS Mafia",
         description="No group? Reserve a seat at a scheduled Mafia game night, turn up, and get "
-                    "matched into a full table. One every three hours, in your language, free.",
+                    "matched into a full table. Every evening in English, free, 18 and over.",
         body=body, trail=[("/", "Home"), ("", "Game nights")],
         ld=[faq_ld(C.FAQ_NIGHTS)], priority="0.9", nav_current="/game-nights/",
     ))
@@ -1523,17 +1542,19 @@ def build_generator() -> None:
   <h2>How the deal works</h2>
   <ol class="steps">
     <li><strong>Set up the table.</strong> Anywhere from three players to thirty — names are
-    optional. From five to twelve you start from the game's own deal; change it as much as you
+    optional, and the narrator is not counted. From five to twelve you start from the game's own deal; change it as much as you
     like. The only thing the tool insists on is one role per player.</li>
     <li><strong>Make the roles yours.</strong> Rename a role, rewrite what its card says, or add
     your own: a Jester, a pair of Lovers, a Serial Killer, a role from your group's house rules.
     Put it on the town, the mafia or an independent side, and choose whether it is shown its
     teammates — the mafia are by default.</li>
     <li><strong>Pass the phone.</strong> The screen shows only whose turn it is. That person taps to
-    reveal their card, it hides itself a few seconds later, and they hand it on. Anyone shown their
-    team sees exactly who is on it.</li>
-    <li><strong>Hand it to your narrator.</strong> Running the game is a person's job. The
-    narrator can press and hold to see the whole deal, and nobody else needs to.</li>
+    reveal their card, it hides itself a few seconds later, and they hand it on. A card that has
+    closed stays closed while the phone goes round. Anyone shown their team sees exactly who is on
+    it.</li>
+    <li><strong>Hand it to your narrator.</strong> Running the game is a person's job. Once
+    everyone has a card, the narrator can press and hold to see the whole deal, and can show a
+    player their own card again if they forget it.</li>
   </ol>
 </section>
 
