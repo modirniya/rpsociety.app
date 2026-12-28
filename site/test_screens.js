@@ -4,34 +4,19 @@
 // (`npm i -g playwright && npx playwright install chromium`). The site itself needs neither.
 const { describe, test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const http = require("node:http");
-const fs = require("node:fs");
-const path = require("node:path");
 const { chromium } = require("playwright");
+const { serve } = require("./testing.js");
 
-const ROOT = path.resolve(__dirname, "..");
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2",
-  ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const TOOL = "/tools/role-generator/";
 const WOLF = "/tools/werewolf-role-generator/";
-const requests = [];
-let server, base, browser;
+let site, base, requests, browser;
 
 before(async () => {
-  server = http.createServer((req, res) => {
-    requests.push(req.url);
-    let p = path.normalize(decodeURIComponent(req.url.split("?")[0]));
-    if (p.endsWith("/")) p += "index.html";
-    fs.readFile(path.join(ROOT, p), (err, data) => {
-      res.writeHead(err ? 404 : 200, { "content-type": TYPES[path.extname(p)] || "text/plain" });
-      res.end(err ? "not found" : data);
-    });
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  base = `http://127.0.0.1:${server.address().port}`;
+  site = await serve();
+  ({ base, requests } = site);
   browser = await chromium.launch();
 });
-after(async () => { await browser.close(); server.close(); });
+after(async () => { await browser.close(); site.close(); });
 
 /** A fresh phone. `clock` lets a test move time by hand. */
 async function phone({ clock = false, width = 390, ...opts } = {}) {
@@ -366,6 +351,43 @@ test("the timer keeps time while the sheet is covered, can be paused, and stops 
   assert.match(await clock(), /^(1:00|0:59)$/);
   await page.clock.runFor(70000);
   assert.equal(await clock(), "Time’s up");
+  assert.deepEqual(page.errors, []);
+});
+
+test("time's up is heard and felt, and the screen stays on only while the sheet is open", async () => {
+  const page = await phone({ clock: true });
+  await page.addInitScript(() => {
+    // Listen in on whatever is sent to the speaker, and note what the phone is asked to do.
+    window.asked = { buzz: [], awake: 0 };
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) {
+        window.ear ||= new AnalyserNode(this.context, { fftSize: 32768 });
+        connect.call(this, window.ear);
+      }
+      return connect.call(this, to, ...rest);
+    };
+    navigator.vibrate = (p) => { window.asked.buzz.push(p); return true; };
+    Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { window.asked.awake++; return { release: async () => { window.asked.awake--; } }; } } });
+  });
+  await open(page); await startDeal(page); await passAll(page);
+  await page.locator("#rt-showall").hover(); await page.mouse.down(); await page.clock.runFor(1000); await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.asked.awake), 1, "kept on while the sheet is open");
+  while (await page.locator("#rt-step-next").count()) await page.click("#rt-step-next");
+  await page.click('[data-mins="1"]'); await page.clock.runFor(59000);
+  assert.deepEqual(await page.evaluate(() => [!!window.ear, window.asked.buzz.length]), [false, 0], "silent until time is up");
+  await page.clock.runFor(2000);
+  await page.waitForTimeout(500);
+  const heard = await page.evaluate(() => {
+    const wave = new Float32Array(window.ear.fftSize), notes = new Float32Array(window.ear.frequencyBinCount);
+    window.ear.getFloatTimeDomainData(wave); window.ear.getFloatFrequencyData(notes);
+    return { loud: Math.max(...wave), pitch: notes.indexOf(Math.max(...notes)) * window.ear.context.sampleRate / window.ear.fftSize };
+  });
+  assert.ok(heard.loud > 0.1, `loud enough to hear: ${heard.loud}`);
+  assert.ok(Math.abs(heard.pitch - 880) < 20, `the note it should be: ${heard.pitch} Hz`);
+  assert.equal(await page.evaluate(() => window.asked.buzz.length), 1, "one buzz");
+  await page.click("#rt-hideall");
+  assert.equal(await page.evaluate(() => window.asked.awake), 0, "the screen may sleep once it is covered");
   assert.deepEqual(page.errors, []);
 });
 

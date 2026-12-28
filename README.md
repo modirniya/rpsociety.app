@@ -25,7 +25,15 @@ cheapest way to keep it fast and crawlable.
 ```bash
 node --test site/test_deck.js       # the deck: roles, make-up, shuffle, teammates
 node --test site/test_screens.js    # the role generator's screens; needs Playwright with Chromium
+npm i --no-save zxing-wasm@3.1.9 jsqr@1.4.0   # the code readers, for the two below only
+node --test site/test_scan.js       # every code, photographed by a simulated camera and opened on another phone
+node --test site/test_webkit.js     # the same tool in WebKit, the engine on every iPhone
 ```
+
+`test_webkit.js` needs `apt-get install webkit2gtk-driver xvfb`, and is skipped with a message where
+that is missing. The simulated camera (`site/camera.js`) tilts, turns, blurs, dims and shrinks the
+code as the screen shows it, then reads it with a decoder unrelated to the one that drew it. It is
+not Apple's or Google's own camera app, which can't be run here.
 
 ### Roles on players' own phones
 
