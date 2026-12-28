@@ -57,25 +57,19 @@
       // A group remembered by the previous version of the tool: keep its size, names and deal.
       try { g = JSON.parse(localStorage.getItem(LS_OLD[0]) || "null"); } catch (e) { /* none */ }
     }
-    if (g && g.n >= D.MIN && g.n <= D.MAX) {
-      S.n = g.n; S.names = Array.isArray(g.names) ? g.names : [];
+    var n = g ? Math.floor(Number(g.n)) : 0;
+    if (n >= D.MIN && n <= D.MAX) {
+      S.n = n; S.names = (Array.isArray(g.names) ? g.names : []).map(function (x) { return typeof x === "string" ? x : ""; });
       S.comp = g.comp || null;
       if (g.custom && typeof g.custom === "object") {
         S.custom = { overrides: g.custom.overrides || {}, roles: Array.isArray(g.custom.roles) ? g.custom.roles : [] };
       }
     }
-    try {
-      var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null");
-      if (d && Array.isArray(d.players) && d.players.length && d.players.every(function (p) { return p && p.card; })) {
-        S.stage = "deal"; S.players = d.players; S.dealIndex = d.dealIndex | 0;
-        S.mode = d.mode === "codes" ? "codes" : "pass"; S.dealtAt = d.dealtAt || Date.now();
-        S.resume = S.dealIndex < S.players.length;
-      }
-    } catch (e) { /* no deal in progress */ }
+    loadDeal();
     try { LS_OLD.forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* fine */ }
 
     if (S.comp) S.comp = D.prune(S.comp, roles());
-    if (!S.comp || !D.total(S.comp)) S.comp = D.suggested(S.n);
+    if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = D.suggested(S.n);
     S.names = sizeNames(S.n);
     askedFor();
   }
@@ -94,12 +88,37 @@
     S.n = n; S.names = sizeNames(n); S.comp = D.suggested(n);
   }
 
+  /** The deal in progress, if this browser has one. */
+  function loadDeal() {
+    S.stage = "setup"; S.players = null; S.dealIndex = 0;
+    try {
+      var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null"), players = d && D.goodPlayers(d.players);
+      if (!players) return;
+      S.stage = "deal"; S.players = players;
+      S.mode = d.mode === "codes" ? "codes" : "pass"; S.dealtAt = Number(d.dealtAt) || Date.now();
+      S.dealIndex = Math.max(0, Math.min(players.length, d.dealIndex | 0));
+      S.resume = S.dealIndex < S.players.length;
+    } catch (e) { /* no deal in progress */ }
+  }
+
+  // The deal as this tab last saw it saved. The tool can be open in two tabs, and a phone can bring
+  // an old one back: whichever acts second must first catch up, or it would erase the deal or show
+  // a card that has been closed. True if it had to, and the screen has been redrawn.
+  var seen = null;
+  function saved() { try { return localStorage.getItem(LS_DEAL); } catch (e) { return seen; } }
+  function catchUp() {
+    if (saved() === seen) return false;
+    calm(); loadDeal(); render();
+    return true;
+  }
+
   function save() {
     try {
       localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom }));
       if (S.stage === "setup") localStorage.removeItem(LS_DEAL);
-      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex, mode: S.mode, dealtAt: S.dealtAt }));
+      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex + (S.revealed && isTheirTurn() ? 1 : 0), mode: S.mode, dealtAt: S.dealtAt }));
     } catch (e) { /* private mode — the tool still works for this visit */ }
+    seen = saved();
   }
 
   // ── stage 1: set up ──────────────────────────────────────────────────────────────────────
@@ -297,13 +316,17 @@
     render();
   }
 
+  /** Is the card on screen this player's turn in the deal, rather than a second look? A turn is used
+   *  up by opening the card, and is saved that way, in case the phone kills the page meanwhile.
+   *  In a codes deal, a card shown here instead of scanned counts as that player's turn. */
+  function isTheirTurn() { return S.again === null || (S.mode === "codes" && S.again === S.dealIndex); }
+
   /** A card closes once, whether its owner closed it, the time ran out or the phone was locked.
    *  The screen then belongs to the next player, and nothing on it leads back. */
   function closeCard() {
     clearHide();
     S.revealed = false;
-    // In a codes deal, a card shown here instead of scanned counts as that player's turn.
-    if (S.again === null || (S.mode === "codes" && S.again === S.dealIndex)) S.dealIndex += 1;
+    if (isTheirTurn()) S.dealIndex += 1;
     S.again = null;
     render();
   }
@@ -472,6 +495,7 @@
     var t = ev.target.closest("button");
     if (!t) return;
     var id = t.id, d = t.dataset;
+    if (catchUp()) return;
 
     // setup
     if (id === "rt-before") {
@@ -539,10 +563,14 @@
   // A phone that is locked or switched to another app stops its timers, so an open card would
   // still be there for whoever picks it up. Close it as soon as the page is out of sight.
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden || S.stage !== "deal") return;
+    if (!document.hidden) { catchUp(); return; }
+    if (S.stage !== "deal") return;
     if (S.revealed) closeCard();
     else if (S.allShown) { S.allShown = false; render(); }
   });
+
+  window.addEventListener("storage", catchUp);
+  window.addEventListener("pageshow", catchUp);
 
   root.addEventListener("change", function (ev) {
     if (ev.target.id === "rt-e-team" && S.draft) S.draft.knowsTeam = ev.target.checked;
@@ -551,6 +579,7 @@
   // Typing never re-renders, so the field keeps its focus and the caret stays put.
   root.addEventListener("input", function (ev) {
     var t = ev.target;
+    if (catchUp()) return;
     if (t.dataset.name != null) { S.names[Number(t.dataset.name)] = t.value; save(); }
     if (t.dataset.draft && S.draft) { S.draft[t.dataset.draft] = t.value; t.removeAttribute("aria-invalid"); }
   });
@@ -561,7 +590,7 @@
     var t = ev.target.closest("#rt-showall");
     if (!t || pressTimer) return;
     t.classList.add("holding");
-    pressTimer = setTimeout(function () { pressTimer = null; S.allShown = true; render(); }, 900);
+    pressTimer = setTimeout(function () { pressTimer = null; if (catchUp()) return; S.allShown = true; render(); }, 900);
   }
   function holdEnd() {
     if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
