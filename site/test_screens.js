@@ -4,33 +4,18 @@
 // (`npm i -g playwright && npx playwright install chromium`). The site itself needs neither.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const http = require("node:http");
-const fs = require("node:fs");
-const path = require("node:path");
 const { chromium } = require("playwright");
+const { serve } = require("./testing.js");
 
-const ROOT = path.resolve(__dirname, "..");
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2",
-  ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const TOOL = "/tools/role-generator/";
-const requests = [];
-let server, base, browser;
+let site, base, requests, browser;
 
 before(async () => {
-  server = http.createServer((req, res) => {
-    requests.push(req.url);
-    let p = path.normalize(decodeURIComponent(req.url.split("?")[0]));
-    if (p.endsWith("/")) p += "index.html";
-    fs.readFile(path.join(ROOT, p), (err, data) => {
-      res.writeHead(err ? 404 : 200, { "content-type": TYPES[path.extname(p)] || "text/plain" });
-      res.end(err ? "not found" : data);
-    });
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  base = `http://127.0.0.1:${server.address().port}`;
+  site = await serve();
+  ({ base, requests } = site);
   browser = await chromium.launch();
 });
-after(async () => { await browser.close(); server.close(); });
+after(async () => { await browser.close(); site.close(); });
 
 /** A fresh phone. `clock` lets a test move time by hand. */
 async function phone({ clock = false, width = 390, ...opts } = {}) {
@@ -149,7 +134,7 @@ test("an unfinished deal offers to continue or start over", async () => {
   await open(page); await startDeal(page);
   await page.click("#rt-reveal"); await page.click("#rt-hide");
   await page.reload(); await page.waitForSelector("#rt-continue");
-  assert.match(await text(page), /1 of 8 players have seen/);
+  assert.match(await text(page), /1 of 8 players have their card/);
   await page.click("#rt-continue");
   assert.match(await text(page), /Player 2/);
 });
@@ -208,9 +193,107 @@ test("a link to a size keeps the group's own table one tap away, and never touch
   assert.deepEqual(await stored(page), before);
 });
 
+/** A phone whose share menu is missing, so "Send a link" copies; the copy lands in page.link(). */
+async function host() {
+  const page = await phone();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } } });
+  });
+  page.link = async () => {
+    await page.evaluate(() => { window.copied = null; });
+    await page.click("#rt-send"); await page.waitForFunction(() => window.copied);
+    return page.evaluate(() => window.copied);
+  };
+  return page;
+}
+
+test("each player's code opens their own role on their own phone, and the website never sees it", async () => {
+  const page = await host();
+  await open(page); await page.click("#rt-deal-codes");
+  const { players } = await stored(page);
+  const links = [];
+  for (let i = 0; i < players.length; i++) {
+    assert.equal(await page.locator(".rt-qr").count(), 1);
+    assert.ok(!(await text(page)).includes(players[i].card.name), "the host's screen does not name the role");
+    links.push(await page.link());
+    await page.click("#rt-next");
+  }
+  assert.match(await text(page), /Everyone has their role/);
+  assert.equal(new Set(links).size, 8);
+  requests.length = 0;
+  for (let i = 0; i < links.length; i++) {
+    const theirs = await phone();
+    await theirs.goto(links[i]);
+    const card = theirs.locator("#card");
+    assert.ok((await card.innerText()).includes(players[i].name));
+    assert.ok(!(await card.innerText()).includes(players[i].card.name), "covered until they ask");
+    await theirs.click("#rt-show");
+    assert.equal(await theirs.locator(".rt-card-nm").innerText(), players[i].card.name);
+    const mates = players.filter((q) => q.id !== i && q.card.side === "mafia" && players[i].card.side === "mafia").map((q) => q.name);
+    assert.deepEqual(await theirs.locator(".rt-mates b").allInnerTexts(), mates);
+    await theirs.click("#rt-hide"); await theirs.click("#rt-show");
+    assert.equal(await theirs.locator(".rt-card").count(), 1, "they can look again");
+    assert.deepEqual(theirs.errors, []);
+    await theirs.context().close();
+  }
+  const secrets = links.map((l) => l.split("#")[1]);
+  assert.ok(requests.length && requests.every((u) => secrets.every((x) => !u.includes(x))));
+});
+
+test("in a codes deal one player can still be shown their card here, and it counts as their turn", async () => {
+  const page = await phone();
+  await open(page); await page.click("#rt-deal-codes");
+  await page.click("#rt-here"); await page.click("#rt-as-code");
+  assert.equal((await stored(page)).dealIndex, 0);
+  await page.click("#rt-here"); await page.click("#rt-reveal"); await page.click("#rt-hide");
+  assert.match(await page.locator(".rt-code .rt-who").innerText(), /Player 2/);
+  await page.click("#rt-prev");
+  assert.match(await page.locator(".rt-code .rt-who").innerText(), /Player 1/);
+  await page.reload(); await page.click("#rt-continue");
+  assert.equal(await page.locator(".rt-qr").count(), 1, "a codes deal continues as one");
+});
+
+test("after passing one phone, the narrator can still give one player a code", async () => {
+  const page = await host();
+  await open(page); await startDeal(page); await passAll(page); await hold(page);
+  await page.click('[data-again="4"]'); await page.click("#rt-as-code");
+  assert.match(await page.link(), /\/card\/#/);
+  await page.click("#rt-next");
+  assert.match(await text(page), /Everyone has their role/);
+});
+
+test("a card's own time limit, clearing it, and a link with nothing in it", async () => {
+  const page = await host();
+  await open(page); await page.click("#rt-deal-codes");
+  const link = await page.link();
+  const theirs = await phone({ clock: true });
+  await theirs.goto(link); await theirs.click("#rt-show"); await theirs.clock.runFor(9000);
+  assert.equal(await theirs.locator(".rt-card").count(), 0);
+  await theirs.click("#rt-forget");
+  assert.ok(!theirs.url().includes("#"));
+  await theirs.goto(base + "/card/"); assert.match(await theirs.locator("#card").innerText(), /No card here/);
+  await theirs.goto(base + "/card/#nonsense"); assert.match(await theirs.locator("#card").innerText(), /can’t be read/);
+});
+
+test("with no signal, the tool still deals and a card already opened still opens", async () => {
+  const page = await phone({ serviceWorkers: "allow" });
+  await open(page); await page.click("#rt-deal-codes");
+  const { players } = await stored(page);
+  const link = await page.evaluate((ps) => "/card/#" + RPSDeck.packCard(ps, ps[0], Date.now()), players);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => {
+    if (navigator.serviceWorker.controller) r(); else navigator.serviceWorker.addEventListener("controllerchange", r);
+  })));
+  await page.context().setOffline(true);
+  await page.goto(base + link); await page.click("#rt-show");
+  assert.equal(await page.locator(".rt-card-nm").innerText(), players[0].card.name);
+  await page.goto(base + TOOL); await page.click("#rt-continue");
+  assert.equal(await page.locator(".rt-qr").count(), 1);
+});
+
 test("no page is wider than a phone, and no table scrolls sideways on one", async () => {
   const page = await phone({ width: 360 });
-  for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", TOOL]) {
+  for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", "/card/", TOOL]) {
     await page.goto(base + url);
     const over = await page.evaluate(() => [
       document.documentElement.scrollWidth - innerWidth,

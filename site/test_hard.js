@@ -190,6 +190,30 @@ test("names in any script, very long, or made of code are shown as they are", as
   assert.deepEqual(page.errors, []);
 });
 
+test("a player's own link: covered until asked, covered again after a reload, a lock or the way back, and nothing is kept", async () => {
+  const D = require("./js/deck.js"), page = await phone(), url = (d) => `${site.base}/card/#${d}`;
+  const ps = D.deal(["Ava", "Ben", "Chen", "Dee", "Eli"], D.STANDARD[5], D.catalog(null));
+  const links = ps.map((p) => D.packCard(ps, p, Date.now()));
+  const covered = async (why) => {
+    const t = await page.locator("#card").innerText();
+    assert.equal(await page.locator(".rt-card").count(), 0, why);
+    assert.ok(ps.every((p) => !t.includes(p.card.blurb)) && !/Town|Mafia/.test(t), `${why}: ${t}`);
+  };
+  const show = async (i) => { await page.click("#rt-show"); assert.equal(await page.locator(".rt-card-nm").innerText(), ps[i].card.name); };
+  await page.goto(url(links[0])); await covered("on opening"); await show(0);
+  await page.reload(); await covered("after a reload"); await show(0);
+  await page.goto(site.base + "/roles/"); await page.goBack(); await covered("after coming back"); await show(0);
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await covered("after a lock");
+  await page.goto(url(links[1])); await covered("a second code in the same tab");
+  assert.match(await page.locator("#card").innerText(), /Ben/); await show(1);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length + document.cookie.length), 0, "nothing kept");
+  assert.ok(!(await page.title()).includes("Ben"), "the tab's name says nothing");
+  assert.ok(site.requests.every((u) => links.every((l) => !u.includes(l))), "and the website was not told");
+  for (const bad of ["", "x", links[0].slice(0, 40)]) { await page.goto("about:blank"); await page.goto(url(bad)); assert.match(await page.locator("#card").innerText(), /No card here|can’t be read/); }
+  assert.deepEqual(page.errors, []);
+});
+
 // ── anybody, pressing anything ──────────────────────────────────────────────────────────────
 
 const RUNS = Number(process.env.RUNS || 6), FIRST = Number(process.env.SEED || Date.now() % 1e6);

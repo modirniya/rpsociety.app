@@ -312,8 +312,9 @@ FAQ_HOME = [
     ("Is it free?", "Yes, both the role dealer and the online game. There is nothing to buy, and no "
                     "advantage anyone can pay for."),
     ("Does everyone need a phone to deal roles?",
-     "No. One phone is enough: it goes round the table and shows each player only their own card. "
-     "It keeps working with no signal once the page has been opened."),
+     "No. One phone is enough: it goes round the table and shows each player only their own card, "
+     "and it keeps working with no signal once the page has been opened. If you would rather not "
+     "pass it, each player can scan a code and open their card on their own phone."),
     ("Do I need to download anything?",
      "No. It runs in the browser on a phone or a computer. There is no app to install and no "
      "extension to add."),

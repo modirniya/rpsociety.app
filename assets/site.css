@@ -117,6 +117,8 @@ li::marker{color:var(--ink-faint)}
 main p a:not(.btn),main li:not(.card)>a,main li>strong>a,main dd a,.copyright a{
   text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
 /* a row of table sizes */
 .sizes{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 26px}
 .sizes a{min-width:52px;padding:12px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raised);
@@ -342,6 +344,10 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-cover{border-radius:18px;border:1px dashed var(--line);background:var(--raised-2);min-height:300px;display:flex;
   flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;gap:10px}
 .rt .rt-cover .rt-hint{max-width:26ch}
+/* The code is as big as the phone allows: the wider it is, the easier it scans. */
+.rt .rt-code{min-height:0;padding:14px 6px 6px;gap:6px}
+.rt .rt-code .rt-hint{margin:0 0 4px}
+.rt .rt-qr{width:min(100%,360px);height:auto;border-radius:10px;display:block}
 .rt,.rt .btn{overflow-wrap:anywhere}
 .rt .btn{max-width:100%}
 .rt .rt-list li>span{min-width:0}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mafia Role Generator — Free, Deals in Secret | RPS Mafia</title>
-<meta name="description" content="Free Mafia role generator for 3 to 30 players. Pass one phone; each player sees only their role. Add your own roles. Works offline, nothing leaves your browser.">
+<meta name="description" content="Free Mafia role generator for 3 to 30 players. Pass one phone, or let each player scan their own card. Add your own roles. No sign-in.">
 <link rel="canonical" href="https://rpsociety.app/tools/role-generator/">
 <meta name="theme-color" content="#0b0d14">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RPS Mafia">
 <meta property="og:title" content="Mafia Role Generator — Free, Deals in Secret | RPS Mafia">
-<meta property="og:description" content="Free Mafia role generator for 3 to 30 players. Pass one phone; each player sees only their role. Add your own roles. Works offline, nothing leaves your browser.">
+<meta property="og:description" content="Free Mafia role generator for 3 to 30 players. Pass one phone, or let each player scan their own card. Add your own roles. No sign-in.">
 <meta property="og:url" content="https://rpsociety.app/tools/role-generator/">
 <meta property="og:image" content="https://rpsociety.app/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -25,7 +25,7 @@
 <meta name="twitter:image" content="https://rpsociety.app/assets/og-image.png">
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/site.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://rpsociety.app/"}, {"@type": "ListItem", "position": 2, "name": "Role generator"}]}</script><link rel="manifest" href="/assets/manifest.webmanifest"><script src="/assets/js/deck.js?v=4f9b85fa" defer></script><script src="/assets/js/generator.js?v=4f9b85fa" defer></script><script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}</script></head>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://rpsociety.app/"}, {"@type": "ListItem", "position": 2, "name": "Role generator"}]}</script><link rel="manifest" href="/assets/manifest.webmanifest"><script src="/assets/js/deck.js?v=384ba650" defer></script><script src="/assets/js/view.js?v=384ba650" defer></script><script src="/assets/js/qrcode.js?v=384ba650" defer></script><script src="/assets/js/generator.js?v=384ba650" defer></script><script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}</script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
@@ -45,16 +45,15 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <span>Role generator</span></nav>
 
 <section class="hero">
-  <p class="eyebrow">Free tool · works offline</p>
+  <p class="eyebrow">Free tool · no sign-in</p>
   <h1>Mafia role generator</h1>
-  <p class="lede">A deck of role cards on one phone. Set the table, then pass the phone: each
-  player sees only their own role, and the mafia see their team. Use the game's own roles, rename
-  them, or write your own — in any language, on the town, the mafia or an independent side.
-  Nothing ever leaves your browser.</p>
+  <p class="lede">A deck of role cards on your phone. Pass it round, or let each player scan a code
+  and open their card on their own phone. Everyone sees only their own role, and the mafia see their
+  team. Use the game's roles or write your own, in any language. We never receive any of it.</p>
 </section>
 
 <section>
-  <div id="tool" class="rt" aria-live="polite"><p class="note">Loading the tool…</p></div><noscript><p class="note">This tool runs entirely in your browser and needs JavaScript turned on. Nothing is sent anywhere.</p></noscript>
+  <div id="tool" class="rt" aria-live="polite"><p class="note">Loading the tool…</p></div><noscript><p class="note">This tool runs entirely in your browser and needs JavaScript turned on. We never receive your names or roles.</p></noscript>
 </section>
 
 <section>
@@ -67,10 +66,13 @@
     your own: a Jester, a pair of Lovers, a Serial Killer, a role from your group's house rules.
     Put it on the town, the mafia or an independent side, and choose whether it is shown its
     teammates — the mafia are by default.</li>
-    <li><strong>Pass the phone.</strong> The screen shows only whose turn it is. That person taps to
+    <li><strong>Pass the phone…</strong> The screen shows only whose turn it is. That person taps to
     reveal their card, it hides itself a few seconds later, and they hand it on. A card that has
     closed stays closed while the phone goes round. Anyone shown their team sees exactly who is on
-    it.</li>
+    it. This way needs no signal at all.</li>
+    <li><strong>…or use everyone's own phone.</strong> The narrator keeps the phone and shows one
+    code per player. They scan it with their camera, see only their own card, and can look again
+    whenever they like. For somebody on a call, send their link instead.</li>
     <li><strong>Hand it to your narrator.</strong> Running the game is a person's job. Once
     everyone has a card, the narrator can press and hold to see the whole deal, and can show a
     player their own card again if they forget it.</li>
@@ -79,10 +81,25 @@
 
 <section>
   <h2>What it will not do</h2>
-  <p>It will not send your table anywhere, ask you to sign in, or forget your group between games —
-  the last table you set up, and the roles you made, are remembered on this device and nowhere
-  else. It does not run the game, either: it deals the cards and gets out of the way. Turn the
-  page into an app from your browser's menu and it keeps working with no signal at all.</p>
+  <p>It will not ask you to sign in, or forget your group between games — the last table you set up,
+  and the roles you made, are remembered on this device. It does not run the game, either: it deals
+  the cards and gets out of the way. Turn the page into an app from your browser's menu and you can
+  deal from it with no signal at all.</p>
+</section>
+
+<section>
+  <h2>Where your roles go</h2>
+  <p>Not to us. The cards are dealt inside your browser, and this website never receives your names,
+  your roles or who got what.</p>
+  <ul>
+    <li><strong>Passing one phone:</strong> everything stays on that phone.</li>
+    <li><strong>Own phones:</strong> a player's name, role and team are inside their code, in a part
+    of the link that browsers do not send to a website. It goes from your screen to their phone, and
+    may stay in their browser's history.</li>
+    <li><strong>A link is not a lock.</strong> Anyone who has a player's link can open that role. Send
+    it only to that player, and never to a group chat. The app you send it with can read it
+    too.</li>
+  </ul>
 </section>
 
 <section>

@@ -269,6 +269,62 @@
     });
   }
 
+  // ── one player's card, in a link ─────────────────────────────────────────────────────────
+
+  // The link's payload: [version, minute it was dealt, player, card, teammates' names, filler], as
+  // JSON in base64url. One of the game's own unedited roles is just its id, which keeps the usual
+  // code small and quick to scan. It is encoded, not encrypted: whoever has the link can read it.
+  var CARD_VERSION = 1;
+  var PLAYER_MAX = 24;
+
+  function toBase64url(text) {
+    var bin = "";
+    new TextEncoder().encode(text).forEach(function (b) { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function fromBase64url(data) {
+    var bin = atob(data.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); }));
+  }
+
+  /** Every link in a deal is made the same length, with random filler. Otherwise the mafia, whose
+   *  cards carry their team's names, would get a visibly finer code than a Citizen. */
+  function packCard(players, p, at) {
+    function body(q, filler) {
+      var c = q.card, own = BUILTIN[c.id] && normalize(c.id, BUILTIN[c.id]);
+      var plain = own && ["name", "side", "color", "icon", "blurb", "knowsTeam"].every(function (k) { return own[k] === c[k]; });
+      return JSON.stringify([
+        CARD_VERSION, Math.floor(at / 60000), q.name,
+        plain ? c.id : [c.name, SIDES.indexOf(c.side), c.color, c.icon, c.blurb],
+        teammates(players, q).map(function (m) { return m.name; }), filler,
+      ]);
+    }
+    function size(q) { return new TextEncoder().encode(body(q, "")).length; }
+    var short = Math.max.apply(null, players.map(size)) - size(p), filler = "";
+    while (filler.length < short) filler += Math.floor(cryptoRandom() * 36).toString(36);
+    return toBase64url(body(p, filler));
+  }
+
+  /** The card in a link, or null. Links come from anywhere, so every field is cleaned as a stored
+   *  role would be. */
+  function unpackCard(data) {
+    try {
+      var a = JSON.parse(fromBase64url(String(data)));
+      if (!Array.isArray(a) || a[0] !== CARD_VERSION || !Number.isFinite(a[1]) || typeof a[2] !== "string") return null;
+      var raw = a[3], card;
+      if (typeof raw === "string") {
+        if (!Object.prototype.hasOwnProperty.call(BUILTIN, raw)) return null;
+        card = normalize(raw, BUILTIN[raw]);
+      } else if (Array.isArray(raw)) {
+        card = normalize("x", { name: raw[0], side: SIDES[raw[1]], color: raw[2], icon: raw[3], blurb: raw[4] });
+      } else return null;
+      return {
+        at: a[1] * 60000, name: str(a[2], PLAYER_MAX), card: card,
+        mates: (Array.isArray(a[4]) ? a[4] : []).slice(0, MAX).map(function (m) { return str(m, PLAYER_MAX); }),
+      };
+    } catch (e) { return null; }
+  }
+
   return {
     SIDES: SIDES, SIDE_NAMES: SIDE_NAMES, COLORS: COLORS, SIDE_COLOR: SIDE_COLOR,
     BUILTIN: BUILTIN, BUILTIN_ORDER: BUILTIN_ORDER, STANDARD: STANDARD,
@@ -276,6 +332,6 @@
     normalize: normalize, catalog: catalog, byId: byId, newId: newId,
     standard: standard, suggested: suggested, total: total, isStandard: isStandard,
     prune: prune, fitWithCitizens: fitWithCitizens, sides: sides, problems: problems,
-    shuffle: shuffle, deal: deal, goodPlayers: goodPlayers, teammates: teammates,
+    shuffle: shuffle, deal: deal, goodPlayers: goodPlayers, teammates: teammates, packCard: packCard, unpackCard: unpackCard,
   };
 });
