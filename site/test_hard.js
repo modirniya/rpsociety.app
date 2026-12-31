@@ -136,6 +136,27 @@ test("whatever an older version or a fault left behind, the tool opens and can d
   }
 });
 
+test("a game dealt before the host's sheet existed still wakes its roles, and a spoiled sheet still opens", async () => {
+  const D = require("./js/deck.js"), page = await phone(); await open(page);
+  const players = D.deal(["A", "B", "C", "D", "E", "F", "G"], D.STANDARD[7], D.catalog(null)).map((p) => {
+    const { wakes, order, sideName, ...card } = p.card;
+    return { ...p, card };
+  });
+  const sheets = [undefined, { n: 2, step: -4, dead: [99, "x"], timer: {} }, { n: 1e9, phase: "day", step: 0, dead: [], timer: { total: "x", endsAt: -1 } }, { n: "two" }];
+  for (const [i, sheet] of sheets.entries()) {
+    await put(page, DEAL, { players, dealIndex: 7, sheet });
+    await page.reload();
+    await page.locator("#rt-showall").dispatchEvent("pointerdown"); await page.waitForSelector(".rt-list");
+    await page.dispatchEvent("body", "pointerup");
+    assert.deepEqual(page.errors, []);
+    assert.ok(!/undefined|NaN/.test(await text(page)), await text(page));
+    if (i) continue;
+    const called = [];
+    while (await page.locator("#rt-step-next").count()) { called.push(await page.locator(".rt-say").innerText()); await page.click("#rt-step-next"); }
+    for (const role of ["Doctor", "Detective", "Sniper"]) assert.ok(called.some((c) => c.includes(role)), `${role} is called: ${called}`);
+  }
+});
+
 test("a link to another size, opened during a game, does not change what Deal again deals", async () => {
   const page = await phone(); await open(page);
   await page.click("#rt-roles"); await page.click('[data-bump="mayor:1"]'); await page.click('[data-bump="citizen:-1"]');

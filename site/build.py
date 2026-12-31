@@ -598,8 +598,19 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600}
 .rt .rt-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .rt .rt-list li{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;
   border:1px solid var(--line);border-radius:10px;background:var(--raised);font-size:0.875rem}
+/* the host's sheet */
+.rt .rt-now{border:1px solid var(--line);border-radius:14px;background:var(--raised-2);padding:16px}
+.rt .rt-now .rt-label{margin:0 0 8px}
+.rt .rt-now .actions{margin:14px 0 0}
+.rt .rt-say{font-size:1.1875rem;line-height:1.4;font-weight:600;margin:0 0 10px}
+.rt .rt-warnline{color:var(--accent)}
+.rt .rt-list li.x>span:first-child bdi,.rt .rt-now .x bdi{opacity:.75;text-decoration:line-through}
+.rt .rt-clock{font-size:3.25rem;font-weight:800;line-height:1.1;text-align:center;font-variant-numeric:tabular-nums;margin:4px 0 12px}
+.rt .rt-mins{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.rt .rt-dead{min-width:58px;min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid var(--town);background:var(--town-soft);
+  color:var(--town);font:inherit;font-size:0.8125rem;font-weight:700;cursor:pointer}
+.rt .rt-dead[aria-pressed="true"]{border-color:var(--mafia);background:var(--mafia-soft);color:var(--mafia)}
 .rt .rt-list-r{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px}
-.rt .rt-list li.x span:first-child{opacity:.45;text-decoration:line-through}
 .steps{padding-left:20px}
 .steps li{margin-bottom:10px}
 @media(max-width:480px){.rt .rt-who{font-size:1.625rem}.rt .rt-chip input{width:100%}
@@ -1636,17 +1647,19 @@ def build_generator() -> None:
     <li><strong>…or use everyone's own phone.</strong> The narrator keeps the phone and shows one
     code per player. They scan it with their camera, see only their own card, and can look again
     whenever they like. For somebody on a call, send their link instead.</li>
-    <li><strong>Hand it to your narrator.</strong> Running the game is a person's job. Once
-    everyone has a card, the narrator can press and hold to see the whole deal, and can show a
-    player their own card again if they forget it.</li>
+    <li><strong>Hand it to your narrator.</strong> Once everyone has a card, the narrator can press
+    and hold to open the host's sheet: who has which role, who is still alive, who to wake next with
+    the words to say, and a discussion timer. If a player forgets their role, the narrator can show
+    them their own card again.</li>
   </ol>
 </section>
 
 <section>
   <h2>What it will not do</h2>
   <p>It will not ask you to sign in, or forget your group between games — the last table you set up,
-  and the roles you made, are remembered on this device. It does not run the game, either: it deals
-  the cards and gets out of the way. Turn the page into an app from your browser's menu and you can
+  and the roles you made, are remembered on this device. It does not run the game, either: a
+  person does. The host's sheet keeps notes and reminds, but it never decides who dies or who has
+  won. Turn the page into an app from your browser's menu and you can
   deal from it with no signal at all.</p>
 </section>
 

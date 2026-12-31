@@ -2,7 +2,7 @@
 // The role generator's screens, in a real browser at phone size. The deck has its own tests; these
 // cover what a person holding the phone can and cannot get to. Needs Playwright with Chromium
 // (`npm i -g playwright && npx playwright install chromium`). The site itself needs neither.
-const { test, before, after } = require("node:test");
+const { describe, test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { serve } = require("./testing.js");
@@ -39,6 +39,9 @@ async function hold(page, ms = 1100) {
   await page.waitForTimeout(ms);
   await page.mouse.up();
 }
+
+// Each test has its own browser context, so they can share the machine.
+describe("the screens", { concurrency: 4 }, () => {
 
 test("while the phone goes round, nothing leads back to a closed card or to the whole deal", async () => {
   const page = await phone();
@@ -106,7 +109,7 @@ test("the narrator can show one player their own card again, and the list is cov
   await page.click("#rt-reveal");
   assert.equal(await page.locator(".rt-card-nm").innerText(), players[2].card.name);
   await page.click("#rt-hide");
-  assert.match(await text(page), /Everyone has their role/);
+  assert.match(await text(page), /The sheet is covered/);
 });
 
 test("nothing erases a deal without asking", async () => {
@@ -260,7 +263,7 @@ test("after passing one phone, the narrator can still give one player a code", a
   await page.click('[data-again="4"]'); await page.click("#rt-as-code");
   assert.match(await page.link(), /\/card\/#/);
   await page.click("#rt-next");
-  assert.match(await text(page), /Everyone has their role/);
+  assert.match(await text(page), /The sheet is covered/);
 });
 
 test("a card's own time limit, clearing it, and a link with nothing in it", async () => {
@@ -291,6 +294,120 @@ test("with no signal, the tool still deals and a card already opened still opens
   assert.equal(await page.locator(".rt-qr").count(), 1);
 });
 
+/** Deal, pass the phone round and open the host's sheet. */
+async function sheet(page) { await startDeal(page); await passAll(page); await hold(page); await page.waitForSelector(".rt-now"); }
+
+test("the host's sheet runs a night in order, a day, and the next night", async () => {
+  const page = await phone();
+  await open(page); await sheet(page);
+  const { players } = await stored(page);
+  const said = [], say = () => page.locator(".rt-say").innerText();
+  while (await page.locator("#rt-step-next").count()) { said.push(await say()); await page.click("#rt-step-next"); }
+  assert.deepEqual(said.map((l) => l.replace("“", "").split(",")[0]), ["Everyone", "Mafia", "Doctor", "Detective", "Sniper", "Everyone"]);
+  assert.match(said[1], /find each other/);
+  assert.match(await text(page), /Day 1/i);
+
+  const doctor = players.findIndex((p) => p.card.id === "doctor");
+  await page.click(`[data-dead="${doctor}"]`);
+  assert.match(await page.locator("#rt-alive").innerText(), /7 alive · 4 town · 3 mafia/i);
+  await page.click("#rt-night");
+  assert.match(await text(page), /Night 2/i);
+  await page.click("#rt-step-next"); assert.match(await say(), /Choose who dies/);
+  await page.click("#rt-step-next"); assert.match(await say(), /Doctor/, "a dead role is still called");
+  assert.match(await text(page), /Read it out anyway/);
+});
+
+test("undo takes back a death and a step, and the sheet survives a reload, covered", async () => {
+  const page = await phone();
+  await open(page); await sheet(page);
+  await page.click("#rt-step-next"); await page.click('[data-dead="3"]');
+  await page.click("#rt-undo");
+  assert.match(await page.locator("#rt-alive").innerText(), /8 alive/i);
+  await page.click("#rt-undo");
+  assert.match(await page.locator(".rt-say").innerText(), /Everyone, close/);
+  assert.ok(await page.locator("#rt-undo").isDisabled());
+  await page.click('[data-dead="3"]'); await page.click("#rt-step-next");
+  await page.reload(); await page.waitForSelector("#rt-showall");
+  await page.waitForTimeout(700); // the page is still scrolling to the tool
+  const { players } = await stored(page);
+  assert.ok(!(await text(page)).includes(players[0].card.name), "covered after a reload");
+  await hold(page);
+  assert.equal(await page.locator('[data-dead="3"]').getAttribute("aria-pressed"), "true");
+  assert.match(await page.locator(".rt-say").innerText(), /Mafia/);
+});
+
+test("the timer keeps time while the sheet is covered, can be paused, and stops at zero", async () => {
+  const page = await phone({ clock: true });
+  await open(page); await startDeal(page); await passAll(page);
+  await page.locator("#rt-showall").hover(); await page.mouse.down(); await page.clock.runFor(1000); await page.mouse.up();
+  while (await page.locator("#rt-step-next").count()) await page.click("#rt-step-next");
+  const clock = () => page.locator("#rt-clock").innerText();
+  await page.click('[data-mins="2"]'); await page.clock.runFor(30000);
+  assert.match(await clock(), /^1:(30|29)$/);
+  await page.click("#rt-timer"); const paused = await clock(); await page.clock.runFor(20000);
+  assert.equal(await clock(), paused);
+  await page.click("#rt-timer"); await page.click("#rt-hideall"); await page.clock.runFor(30000);
+  assert.match(await clock(), /^(1:00|0:59)$/);
+  await page.clock.runFor(70000);
+  assert.equal(await clock(), "Time’s up");
+  assert.deepEqual(page.errors, []);
+});
+
+test("time's up is heard and felt, and the screen stays on only while the sheet is open", async () => {
+  const page = await phone({ clock: true });
+  await page.addInitScript(() => {
+    // Listen in on whatever is sent to the speaker, and note what the phone is asked to do.
+    window.asked = { buzz: [], awake: 0 };
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) {
+        window.ear ||= new AnalyserNode(this.context, { fftSize: 32768 });
+        connect.call(this, window.ear);
+      }
+      return connect.call(this, to, ...rest);
+    };
+    navigator.vibrate = (p) => { window.asked.buzz.push(p); return true; };
+    Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { window.asked.awake++; return { release: async () => { window.asked.awake--; } }; } } });
+  });
+  await open(page); await startDeal(page); await passAll(page);
+  await page.locator("#rt-showall").hover(); await page.mouse.down(); await page.clock.runFor(1000); await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.asked.awake), 1, "kept on while the sheet is open");
+  while (await page.locator("#rt-step-next").count()) await page.click("#rt-step-next");
+  await page.click('[data-mins="1"]'); await page.clock.runFor(59000);
+  assert.deepEqual(await page.evaluate(() => [!!window.ear, window.asked.buzz.length]), [false, 0], "silent until time is up");
+  await page.clock.runFor(2000);
+  await page.waitForTimeout(500);
+  const heard = await page.evaluate(() => {
+    const wave = new Float32Array(window.ear.fftSize), notes = new Float32Array(window.ear.frequencyBinCount);
+    window.ear.getFloatTimeDomainData(wave); window.ear.getFloatFrequencyData(notes);
+    return { loud: Math.max(...wave), pitch: notes.indexOf(Math.max(...notes)) * window.ear.context.sampleRate / window.ear.fftSize };
+  });
+  assert.ok(heard.loud > 0.1, `loud enough to hear: ${heard.loud}`);
+  assert.ok(Math.abs(heard.pitch - 880) < 20, `the note it should be: ${heard.pitch} Hz`);
+  assert.equal(await page.evaluate(() => window.asked.buzz.length), 1, "one buzz");
+  await page.click("#rt-hideall");
+  assert.equal(await page.evaluate(() => window.asked.awake), 0, "the screen may sleep once it is covered");
+  assert.deepEqual(page.errors, []);
+});
+
+test("a group's own role is woken when the group said so, by its own name", async () => {
+  const page = await phone();
+  await open(page); await page.click("#rt-roles"); await page.click("#rt-add");
+  await page.fill("#rt-e-name", "Cupid"); await page.click('[data-wakes="first"]'); await page.click("#rt-e-save");
+  await sheet(page); await page.click("#rt-step-next");
+  assert.match(await page.locator(".rt-say").innerText(), /Cupid, open your eyes/);
+});
+
+test("marking a death far down the sheet does not throw the narrator back to the top", async () => {
+  const page = await phone();
+  await open(page, TOOL + "?players=12"); await sheet(page);
+  await page.waitForTimeout(700);
+  await page.locator('[data-dead="11"]').scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+  await page.click('[data-dead="11"]'); await page.waitForTimeout(500);
+  assert.ok(Math.abs((await page.evaluate(() => scrollY)) - y) < 60);
+});
+
 test("no page is wider than a phone, and no table scrolls sideways on one", async () => {
   const page = await phone({ width: 360 });
   for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", "/card/", TOOL]) {
@@ -301,4 +418,6 @@ test("no page is wider than a phone, and no table scrolls sideways on one", asyn
     ]);
     assert.ok(over.every((x) => x <= 0), `${url}: ${over}`);
   }
+});
+
 });

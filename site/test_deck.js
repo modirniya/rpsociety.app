@@ -165,6 +165,31 @@ test("a link that is not one of ours opens nothing, and a hostile one is cleaned
   assert.equal(got.mates[0].length, 24);
 });
 
+test("the night wakes first-night roles, the mafia together, then the rest, and never skips the dead", () => {
+  const custom = { roles: [
+    { id: "ccupid", name: "Cupid", side: "town", wakes: "first" },
+    { id: "cwitch", name: "Witch", side: "independent", wakes: "night" },
+    { id: "cjester", name: "Jester", side: "independent" },
+  ], overrides: { detective: { name: "کارآگاه", side: "town" } } };
+  const ps = D.deal(["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+    { godfather: 1, mafia: 1, dr_lecter: 1, doctor: 1, detective: 1, ccupid: 1, cwitch: 1, cjester: 1, citizen: 1 }, D.catalog(custom));
+  const keys = (n, dead = []) => D.nightSteps(ps, n, dead).map((s) => s.key);
+  assert.deepEqual(keys(1), ["close", "ccupid", "team", "dr_lecter", "doctor", "detective", "cwitch", "open"]);
+  assert.deepEqual(keys(2), ["close", "team", "dr_lecter", "doctor", "detective", "cwitch", "open"]);
+  const doc = ps.find((p) => p.card.id === "doctor").id;
+  const step = D.nightSteps(ps, 2, [doc]).find((s) => s.key === "doctor");
+  assert.ok(step.dead);
+  assert.deepEqual(step.players, [doc]);
+  const det = D.nightSteps(ps, 2, []).find((s) => s.key === "detective");
+  assert.equal(det.line, "کارآگاه, open your eyes. Make your choice. کارآگاه, close your eyes.", "a renamed role keeps its new name");
+  assert.equal(D.nightSteps(ps, 2, []).find((s) => s.key === "team").players.length, 3);
+});
+
+test("a role edited before this setting existed keeps the game's own answer", () => {
+  assert.equal(D.byId(D.catalog({ overrides: { doctor: { name: "Medic", side: "town" } } }), "doctor").wakes, "night");
+  assert.equal(D.byId(D.catalog(), "citizen").wakes, "never");
+});
+
 // ── random tables ──────────────────────────────────────────────────────────────────────────
 
 /** A seeded generator. A failure names its seed; play it again with SEED=<n>. */
@@ -183,7 +208,7 @@ const WORDS = ["Jester", "رئیس", "狼人", "דוד", "👩‍👩‍👧‍�
 function anyTable(rnd) {
   const pick = (a) => a[Math.floor(rnd() * a.length)], n = 3 + Math.floor(rnd() * 28);
   const roles = Array.from({ length: Math.floor(rnd() * 5) }, (_, i) => ({ id: "c" + i, name: pick(WORDS) + pick(WORDS), side: pick([...D.SIDES, "nobody"]),
-    color: pick([...D.COLORS, "red", null]), icon: pick([...WORDS, ""]), blurb: pick(WORDS).repeat(1 + Math.floor(rnd() * 30)), knowsTeam: pick([true, false, undefined]) }));
+    color: pick([...D.COLORS, "red", null]), icon: pick([...WORDS, ""]), wakes: pick([...D.WAKES, undefined]), blurb: pick(WORDS).repeat(1 + Math.floor(rnd() * 30)), knowsTeam: pick([true, false, undefined]) }));
   const list = D.catalog({ roles }), comp = {};
   for (let i = 0; i < n; i++) { const id = pick(list).id; comp[id] = (comp[id] || 0) + 1; }
   const names = Array.from({ length: n }, (_, i) => (pick(WORDS) + i).slice(0, 24));
@@ -240,6 +265,21 @@ test("a damaged link opens nothing or something clean, and never fails", () => {
       const bad = rnd() < 0.5 ? link.slice(0, i) : link.slice(0, i) + "Az09-_%"[Math.floor(rnd() * 7)] + link.slice(i + 1);
       const got = D.unpackCard(bad);
       if (got) assert.ok(D.SIDES.includes(got.card.side) && /^#[0-9a-f]{6}$/i.test(got.card.color) && got.name.length <= 24);
+    }
+  });
+});
+
+test("any night, at any table, wakes everyone who should wake once and names nobody else", () => {
+  eachTable(({ list, comp, names }, rnd) => {
+    const ps = D.deal(names, comp, list, rnd), dead = ps.filter(() => rnd() < 0.3).map((p) => p.id);
+    for (const n of [1, 2]) {
+      const steps = D.nightSteps(ps, n, dead);
+      assert.equal(steps[0].key, "close"); assert.equal(steps.at(-1).key, "open");
+      const woken = (keys) => steps.filter((s) => keys(s.key)).flatMap((s) => s.players).sort((a, b) => a - b);
+      const should = (f) => ps.filter(f).map((p) => p.id);
+      assert.deepEqual(woken((k) => k === "team"), should((p) => p.card.side === "mafia" && p.card.knowsTeam));
+      assert.deepEqual(woken((k) => k !== "team"), should((p) => p.card.wakes === "night" || (n === 1 && p.card.wakes === "first")));
+      for (const s of steps.slice(1, -1)) assert.equal(s.dead, s.players.every((id) => dead.includes(id)));
     }
   });
 });

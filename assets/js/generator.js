@@ -34,12 +34,15 @@
     players: null, dealIndex: 0, revealed: false, allShown: false,
     mode: "pass",              // pass (this phone goes round) | codes (each player scans one)
     dealtAt: 0,
+    sheet: null,               // the host's notes on the game being played, see newSheet()
     resume: false,             // a half-finished deal was found on opening the page
     confirm: null,             // a question waiting for an answer: "redeal" | "setup" | "stop"
     before: null,              // the group's own table, set aside by a "Deal these roles" link
     code: false,               // …and shown as a code rather than on this phone
     again: null,               // after the deal, the one player being shown their card again
   };
+  var undo = [];               // earlier sheets, newest last; not kept across a reload
+  var clockTimer = null, sound = null, awake = null;
   var hideTimer = null, hideLeft = 0, pressTimer = null;
 
   function roles() { return D.catalog(S.custom); }
@@ -91,13 +94,14 @@
 
   /** The deal in progress, if this browser has one. */
   function loadDeal() {
-    S.stage = "setup"; S.players = null; S.dealIndex = 0;
+    S.stage = "setup"; S.players = null; S.dealIndex = 0; S.sheet = null;
     try {
       var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null"), players = d && D.goodPlayers(d.players);
       if (!players) return;
       S.stage = "deal"; S.players = players;
       S.mode = d.mode === "codes" ? "codes" : "pass"; S.dealtAt = Number(d.dealtAt) || Date.now();
       S.dealIndex = Math.max(0, Math.min(players.length, d.dealIndex | 0));
+      S.sheet = goodSheet(d.sheet); undo = [];
       S.resume = S.dealIndex < S.players.length;
     } catch (e) { /* no deal in progress */ }
   }
@@ -119,7 +123,7 @@
     try {
       localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom }));
       if (S.stage === "setup") localStorage.removeItem(LS_DEAL);
-      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex + (S.revealed && isTheirTurn() ? 1 : 0), mode: S.mode, dealtAt: S.dealtAt }));
+      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex + (S.revealed && isTheirTurn() ? 1 : 0), mode: S.mode, dealtAt: S.dealtAt, sheet: S.sheet }));
     } catch (e) { /* private mode — the tool still works for this visit */ }
     seen = saved();
   }
@@ -155,11 +159,11 @@
 
   function startEdit(id) {
     if (id === "new") {
-      S.draft = { name: "", side: "independent", color: D.SIDE_COLOR.independent, icon: "", blurb: "", knowsTeam: false };
+      S.draft = { name: "", side: "independent", color: D.SIDE_COLOR.independent, icon: "", blurb: "", knowsTeam: false, wakes: "never" };
     } else {
       var r = D.byId(roles(), id);
       if (!r) return;
-      S.draft = { name: r.name, side: r.side, color: r.color, icon: r.icon, blurb: r.blurb, knowsTeam: r.knowsTeam };
+      S.draft = { name: r.name, side: r.side, color: r.color, icon: r.icon, blurb: r.blurb, knowsTeam: r.knowsTeam, wakes: r.wakes };
     }
     S.editing = id;
     render();
@@ -221,6 +225,10 @@
       '<div class="rt-f"><span>Side</span><div class="rt-segs" role="group" aria-label="Side">' + sides + "</div></div>" +
       '<label class="rt-check"><input type="checkbox" id="rt-e-team"' + (d.knowsTeam ? " checked" : "") + "> Shown their teammates</label>" +
       '<p class="rt-hint">A player with this role sees everyone else on the same side who is also shown theirs — how the mafia find each other, or two lovers do.</p>' +
+      '<div class="rt-f"><span>Woken at night</span><div class="rt-segs" role="group" aria-label="Woken at night">' + D.WAKES.map(function (w) {
+        return '<button type="button" class="rt-seg' + (d.wakes === w ? " on" : "") + '" data-wakes="' + w + '" aria-pressed="' + (d.wakes === w) + '">' + D.WAKE_NAMES[w] + "</button>";
+      }).join("") + "</div></div>" +
+      '<p class="rt-hint">Only for the host’s sheet, which lists who to wake. The mafia already wake together.</p>' +
       '<div class="actions"><button type="button" class="btn btn-primary" id="rt-e-save">' + (isNew ? "Add this role" : "Save") + "</button>" +
       '<button type="button" class="btn btn-ghost" id="rt-e-cancel">Cancel</button>' + extra + "</div></div>";
   }
@@ -286,14 +294,14 @@
     var names = [];
     for (var i = 0; i < S.n; i++) names.push(nameAt(i));
     S.players = D.deal(names, S.comp, roles());
-    S.mode = mode; S.dealtAt = Date.now();
+    S.mode = mode; S.dealtAt = Date.now(); S.sheet = null; undo = [];
     S.dealIndex = 0; S.stage = "deal"; S.before = null;
     calm();
     render();
   }
 
   function toSetup() {
-    S.stage = "setup"; S.players = null; S.dealIndex = 0;
+    S.stage = "setup"; S.players = null; S.dealIndex = 0; S.sheet = null; undo = [];
     calm();
     askedFor();
     render();
@@ -340,7 +348,7 @@
   function viewDeal() {
     if (S.confirm) return viewConfirm();
     if (S.resume) return viewResume();
-    if (S.allShown) return viewAllRoles();
+    if (S.allShown) return viewSheet();
 
     var i = S.dealIndex, n = S.players.length;
     var again = S.again !== null;
@@ -439,10 +447,14 @@
     else byHand();
   }
 
+  /** The end of the deal, and the cover over the host's sheet for the rest of the game. */
   function viewDealt(dots) {
-    return '<div class="rt-stage"><span class="rt-step">2 · Dealt</span></div>' + dots +
-      '<div class="rt-cover"><div class="rt-who">Everyone has their role</div>' +
-      '<p class="rt-hint">' + (S.mode === "codes" ? "Whoever is running the game keeps this phone." : "Hand the phone to whoever is running the game.") + " The next screen shows every role.</p>" +
+    var g = S.sheet;
+    return '<div class="rt-stage"><span class="rt-step">' + (g ? phaseName(g) : "2 · Dealt") + "</span></div>" + (g ? "" : dots) +
+      '<div class="rt-cover">' + (g
+        ? '<div class="rt-who">The sheet is covered</div>' + (g.timer.total ? '<div class="rt-clock" id="rt-clock" role="timer" aria-live="off">' + clockText() + "</div>" : "")
+        : '<div class="rt-who">Everyone has their role</div>' +
+          '<p class="rt-hint">' + (S.mode === "codes" ? "Whoever is running the game keeps this phone." : "Hand the phone to whoever is running the game.") + " The next screen shows every role.</p>") +
       '<button type="button" class="btn btn-primary rt-big rt-hold" id="rt-showall">Narrator: press and hold</button></div>' +
       '<div class="actions rt-main rt-two"><button type="button" class="btn btn-ghost" data-ask="redeal">Deal again</button>' +
       '<button type="button" class="btn btn-ghost" data-ask="setup">Back to setup</button></div>';
@@ -472,24 +484,174 @@
       '<button type="button" class="btn btn-ghost rt-danger" id="rt-ask-yes">' + a.yes + "</button></div>";
   }
 
-  function viewAllRoles() {
-    var rows = S.players.map(function (p, i) {
-      return "<li><span>" + txt(p.name) + '</span><span class="rt-list-r">' + pill(p.card, 1) +
-        '<button type="button" class="rt-link" data-again="' + i + '" aria-label="Show ' + esc(p.name) + ' their card again">Show card</button></span></li>';
+  // ── the host's sheet: notes for the person running the game. It decides nothing. ─────────
+
+  function newSheet() {
+    return { n: 1, phase: "night", step: 0, dead: [], timer: { total: 0, left: 0, endsAt: 0 } };
+  }
+  /** A stored sheet, or null if it is not one. */
+  function goodSheet(g) {
+    if (!g || !(g.n >= 1) || !Array.isArray(g.dead) || !g.timer) return null;
+    return { n: g.n | 0, phase: g.phase === "day" ? "day" : "night", step: Math.max(0, g.step | 0),
+      dead: g.dead.filter(Number.isInteger),
+      timer: { total: Number(g.timer.total) || 0, left: Number(g.timer.left) || 0, endsAt: Number(g.timer.endsAt) || 0 } };
+  }
+  function phaseName(g) { return (g.phase === "day" ? "Day " : "Night ") + g.n; }
+  function isDead(id) { return S.sheet.dead.indexOf(id) !== -1; }
+
+  /** Every change to the game goes through here, so every change can be taken back. The timer is
+   *  not part of it: undoing a death should not wind back the clock. */
+  function change(fn) {
+    var g = S.sheet;
+    undo.push(JSON.stringify([g.n, g.phase, g.step, g.dead]));
+    if (undo.length > 100) undo.shift();
+    fn(g);
+    render();
+  }
+  function takeBack() {
+    var g = S.sheet, was = JSON.parse(undo.pop());
+    g.n = was[0]; g.phase = was[1]; g.step = was[2]; g.dead = was[3];
+    render();
+  }
+
+  function viewSheet() {
+    var g = S.sheet;
+    var living = S.players.filter(function (p) { return !isDead(p.id); });
+    var bySide = D.SIDES.map(function (side) {
+      var k = living.filter(function (p) { return p.card.side === side; }).length;
+      return S.players.some(function (p) { return p.card.side === side; }) ? k + " " + D.SIDE_NAMES[side].toLowerCase() : "";
+    }).filter(Boolean).join(" · ");
+    var rows = S.players.map(function (p) {
+      var x = isDead(p.id);
+      return '<li class="' + (x ? "x" : "") + '"><span>' + txt(p.name) + '</span><span class="rt-list-r">' + pill(p.card, 1) +
+        '<button type="button" class="rt-dead" data-dead="' + p.id + '" aria-pressed="' + x + '" aria-label="' + esc(p.name) + ' is dead">' + (x ? "Dead" : "Alive") + "</button>" +
+        '<button type="button" class="rt-link" data-again="' + p.id + '" aria-label="Show ' + esc(p.name) + ' their card again">Card</button></span></li>';
     }).join("");
-    return '<div class="rt-stage"><span class="rt-step">Narrator only</span></div>' +
-      '<p class="rt-hint">The whole deal. Do not show this to the table. If a player forgets their role, “Show card” covers this list and shows them only their own.</p><ul class="rt-list">' + rows + "</ul>" +
-      '<div class="actions rt-main"><button type="button" class="btn btn-primary" id="rt-hideall">Hide it</button></div>';
+    return '<div class="rt-stage"><span class="rt-step">Host’s sheet · ' + phaseName(g) + '</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="rt-hideall">Cover it</button></div>' +
+      (g.phase === "night" ? viewNight(g) : viewDay(g)) +
+      '<p class="rt-label" id="rt-alive">' + living.length + " alive · " + bySide + '</p><ul class="rt-list">' + rows + "</ul>" +
+      '<p class="rt-hint">Tap “Alive” when a player dies. “Card” covers this sheet and shows one player their own role again.</p>' +
+      '<div class="actions rt-main rt-two"><button type="button" class="btn btn-ghost" id="rt-undo"' + (undo.length ? "" : " disabled") + ">Undo</button></div>";
+  }
+
+  function viewNight(g) {
+    var steps = D.nightSteps(S.players, g.n, g.dead);
+    var i = Math.min(g.step, steps.length - 1), t = steps[i], after = steps[i + 1];
+    var who = t.players.map(function (id) {
+      return '<span class="' + (isDead(id) ? "x" : "") + '">' + txt(S.players[id].name) + "</span>";
+    }).join(", ");
+    return '<div class="rt-now"><p class="rt-label">' + (i + 1) + " of " + steps.length + (t.name ? " · " + txt(t.name) : "") + "</p>" +
+      '<p class="rt-say">“' + txt(t.line) + "”</p>" +
+      (who ? '<p class="rt-hint">Wakes: <b>' + who + "</b></p>" : "") +
+      (t.dead ? '<p class="rt-hint rt-warnline">Nobody alive has this role. Read it out anyway and wait a moment, or the table learns who died.</p>' : "") +
+      (t.key === "team" && g.n === 1 && t.players.length > 1 ? '<p class="rt-hint">In RPS Mafia nobody is killed on the first night. If your group kills from the start, ask them to choose now.</p>' : "") +
+      (t.blurb && !t.dead ? '<p class="rt-hint" dir="auto">' + esc(t.blurb) + "</p>" : "") +
+      '<div class="actions rt-two"><button type="button" class="btn btn-ghost" id="rt-step-back"' + (i ? "" : " disabled") + ">Back</button>" +
+      '<button type="button" class="btn btn-primary" id="rt-step-next">' + (after ? "Next: " + (after.name ? txt(after.name) : "wake everyone") : "Start day " + g.n) + "</button></div></div>";
+  }
+
+  function viewDay(g) {
+    var t = g.timer, running = t.endsAt > 0;
+    return '<div class="rt-now"><p class="rt-label">Discussion timer</p>' +
+      '<div class="rt-clock" id="rt-clock" role="timer" aria-live="off">' + clockText() + "</div>" +
+      '<div class="rt-mins">' + [1, 2, 3, 5, 10].map(function (m) {
+        return '<button type="button" class="rt-seg' + (t.total === m * 60000 ? " on" : "") + '" data-mins="' + m + '" aria-label="' + m + (m === 1 ? " minute" : " minutes") + '">' + m + " min</button>";
+      }).join("") + "</div>" +
+      '<div class="actions rt-two"><button type="button" class="btn btn-ghost" id="rt-timer"' + (t.total ? "" : " disabled") + ">" +
+      (running ? "Pause" : t.left < t.total && t.left > 0 ? "Carry on" : "Start") + "</button>" +
+      '<button type="button" class="btn btn-primary" id="rt-night">Start night ' + (g.n + 1) + "</button></div></div>";
+  }
+
+  // The clock counts to a moment rather than counting ticks, so it stays right while the phone is
+  // locked or the sheet is covered.
+  function msLeft() {
+    var t = S.sheet.timer;
+    return Math.max(0, t.endsAt ? t.endsAt - Date.now() : t.left);
+  }
+  function clockText() {
+    var t = S.sheet.timer;
+    if (!t.total) return "–:––";
+    var sec = Math.ceil(msLeft() / 1000);
+    return sec ? Math.floor(sec / 60) + ":" + ("0" + sec % 60).slice(-2) : "Time’s up";
+  }
+  function setTimer(ms) { S.sheet.timer = { total: ms, left: ms, endsAt: Date.now() + ms }; listen(); render(); }
+  function toggleTimer() {
+    var t = S.sheet.timer;
+    if (t.endsAt) { t.left = msLeft(); t.endsAt = 0; }
+    else { t.endsAt = Date.now() + (t.left || t.total); listen(); }
+    render();
+  }
+  function runClock() {
+    clearInterval(clockTimer); clockTimer = null;
+    if (S.stage !== "deal" || !S.sheet || !S.sheet.timer.endsAt) return;
+    clockTimer = setInterval(function () {
+      var over = !msLeft(), el = document.getElementById("rt-clock");
+      if (el) el.textContent = clockText();
+      if (!over) return;
+      S.sheet.timer.left = 0; S.sheet.timer.endsAt = 0;
+      ring();
+      // Never redraw over a card a player is reading, or under the narrator's thumb.
+      if (S.allShown) render(); else { clearInterval(clockTimer); clockTimer = null; save(); }
+    }, 250);
+  }
+  // Browsers only allow sound that a tap has asked for, so it is made ready when the timer starts.
+  function listen() {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext;
+      if (!sound && A) sound = new A();
+      if (sound && sound.state === "suspended") sound.resume();
+    } catch (e) { /* the clock still shows it */ }
+  }
+  function ring() {
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* fine */ }
+    if (!sound) return;
+    try {
+      [0, 0.3, 0.6].forEach(function (at) {
+        var o = sound.createOscillator(), v = sound.createGain(), t = sound.currentTime + at;
+        o.frequency.value = 880; o.connect(v); v.connect(sound.destination);
+        v.gain.setValueAtTime(0.25, t); v.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        o.start(t); o.stop(t + 0.26);
+      });
+    } catch (e) { /* the clock still shows it */ }
+  }
+
+  /** Keep the screen on while the sheet is open, where the phone allows it. */
+  function stayAwake() {
+    var want = S.stage === "deal" && S.allShown;
+    if (want && !awake && navigator.wakeLock) {
+      awake = navigator.wakeLock.request("screen").catch(function () { return null; });
+    } else if (!want && awake) {
+      awake.then(function (l) { if (l) l.release(); });
+      awake = null;
+    }
   }
 
   // ── render + events ──────────────────────────────────────────────────────────────────────
 
+  var sheetUp = false;
+  function focused() {
+    var el = document.activeElement;
+    if (!el || !root.contains(el)) return null;
+    if (el.id) return "#" + el.id;
+    var k = Object.keys(el.dataset)[0];
+    return k ? "[data-" + k + '="' + el.dataset[k] + '"]' : null;
+  }
+
   function render() {
+    var at = focused(), sheetBefore = sheetUp;
+    sheetUp = S.stage === "deal" && S.allShown && !S.confirm;
     root.innerHTML = S.stage === "setup" ? viewSetup() : viewDeal();
     root.setAttribute("data-stage", S.stage);
     save();
+    runClock();
+    stayAwake();
+    // Redrawing drops the keyboard's place; put it back on the same control if it is still there.
+    var same = at && root.querySelector(at);
+    if (same) same.focus({ preventScroll: true });
     // Bring the tool to the top of the viewport on every deal step, clear of the sticky nav.
-    if (S.stage !== "setup") root.scrollIntoView({ block: "start" });
+    // Marking somebody dead further down the sheet must not throw the narrator back to the top.
+    if (S.stage !== "setup" && !(sheetUp && sheetBefore)) root.scrollIntoView({ block: "start" });
     // A question starts on its safe answer.
     var safe = document.getElementById("rt-ask-no");
     if (safe) safe.focus({ preventScroll: true });
@@ -522,6 +684,7 @@
       S.draft.side = d.side;
       return render();
     }
+    if (d.wakes && S.draft) { S.draft.wakes = d.wakes; return render(); }
     if (d.color && S.draft) { S.draft.color = d.color; return render(); }
     if (id === "rt-e-save") return saveEdit();
     if (id === "rt-e-cancel") { S.editing = null; S.draft = null; return render(); }
@@ -541,6 +704,28 @@
     if (id === "rt-hideall") { S.allShown = false; return render(); }
     if (d.again) { S.allShown = false; S.again = Number(d.again); return render(); }
     if (id === "rt-again-cancel") { S.again = null; return render(); }
+
+    // the host's sheet
+    if (d.dead) {
+      return change(function (g) {
+        var who = Number(d.dead), at = g.dead.indexOf(who);
+        g.dead = at === -1 ? g.dead.concat(who) : g.dead.filter(function (x) { return x !== who; });
+      });
+    }
+    if (id === "rt-step-back") return change(function (g) { g.step -= 1; });
+    if (id === "rt-step-next") {
+      return change(function (g) {
+        if (g.step + 1 < D.nightSteps(S.players, g.n, g.dead).length) g.step += 1;
+        else { g.phase = "day"; g.step = 0; }
+      });
+    }
+    if (id === "rt-night") {
+      S.sheet.timer = newSheet().timer;
+      return change(function (g) { g.phase = "night"; g.n += 1; g.step = 0; });
+    }
+    if (id === "rt-undo") return takeBack();
+    if (d.mins) return setTimer(Number(d.mins) * 60000);
+    if (id === "rt-timer") return toggleTimer();
 
     // codes
     if (id === "rt-next") { if (S.again !== null) S.again = null; else S.dealIndex += 1; S.code = false; return render(); }
@@ -594,7 +779,7 @@
     var t = ev.target.closest("#rt-showall");
     if (!t || pressTimer) return;
     t.classList.add("holding");
-    pressTimer = setTimeout(function () { pressTimer = null; if (catchUp()) return; S.allShown = true; render(); }, 900);
+    pressTimer = setTimeout(function () { pressTimer = null; if (catchUp()) return; S.allShown = true; S.sheet = S.sheet || newSheet(); render(); }, 900);
   }
   function holdEnd() {
     if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
