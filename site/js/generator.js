@@ -1,7 +1,8 @@
 /* RPS Mafia — role generator. A deck of cards on one phone.
  *
  * Two stages: set up the table, then deal in secret (pass the phone). A person runs the game from
- * there; this page only replaces the cards. Roles can be the game's own, edited, or the group's
+ * there; this page only replaces the cards. While the phone is going round, nothing on screen can
+ * show a card that has already been closed: the whole deal, and a second look, wait for the end. Roles can be the game's own, edited, or the group's
  * own in any language, on the town, the mafia or an independent side.
  *
  * All state lives in this browser (localStorage) and nothing is ever sent anywhere. The deck
@@ -28,6 +29,9 @@
     editing: null,             // a role id, "new", or null
     draft: null,               // the role being edited
     players: null, dealIndex: 0, revealed: false, allShown: false,
+    resume: false,             // a half-finished deal was found on opening the page
+    confirm: null,             // a question waiting for an answer: "redeal" | "setup" | "stop"
+    again: null,               // after the deal, the one player being shown their card again
   };
   var hideTimer = null, hideLeft = 0, pressTimer = null;
 
@@ -46,32 +50,52 @@
       // A group remembered by the previous version of the tool: keep its size, names and deal.
       try { g = JSON.parse(localStorage.getItem(LS_OLD[0]) || "null"); } catch (e) { /* none */ }
     }
-    if (g && g.n >= D.MIN && g.n <= D.MAX) {
-      S.n = g.n; S.names = Array.isArray(g.names) ? g.names : [];
+    var n = g ? Math.floor(Number(g.n)) : 0;
+    if (n >= D.MIN && n <= D.MAX) {
+      S.n = n; S.names = (Array.isArray(g.names) ? g.names : []).map(function (x) { return typeof x === "string" ? x : ""; });
       S.comp = g.comp || null;
       if (g.custom && typeof g.custom === "object") {
         S.custom = { overrides: g.custom.overrides || {}, roles: Array.isArray(g.custom.roles) ? g.custom.roles : [] };
       }
     }
-    try {
-      var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null");
-      if (d && Array.isArray(d.players) && d.players.length && d.players.every(function (p) { return p && p.card; })) {
-        S.stage = "deal"; S.players = d.players; S.dealIndex = d.dealIndex | 0;
-      }
-    } catch (e) { /* no deal in progress */ }
+    loadDeal();
     try { LS_OLD.forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* fine */ }
 
     if (S.comp) S.comp = D.prune(S.comp, roles());
-    if (!S.comp || !D.total(S.comp)) S.comp = D.suggested(S.n);
+    if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = D.suggested(S.n);
     S.names = sizeNames(S.n);
+  }
+
+  /** The deal in progress, if this browser has one. */
+  function loadDeal() {
+    S.stage = "setup"; S.players = null; S.dealIndex = 0;
+    try {
+      var d = JSON.parse(localStorage.getItem(LS_DEAL) || "null"), players = d && D.goodPlayers(d.players);
+      if (!players) return;
+      S.stage = "deal"; S.players = players;
+      S.dealIndex = Math.max(0, Math.min(players.length, d.dealIndex | 0));
+      S.resume = S.dealIndex < S.players.length;
+    } catch (e) { /* no deal in progress */ }
+  }
+
+  // The deal as this tab last saw it saved. The tool can be open in two tabs, and a phone can bring
+  // an old one back: whichever acts second must first catch up, or it would erase the deal or show
+  // a card that has been closed. True if it had to, and the screen has been redrawn.
+  var seen = null;
+  function saved() { try { return localStorage.getItem(LS_DEAL); } catch (e) { return seen; } }
+  function catchUp() {
+    if (saved() === seen) return false;
+    calm(); loadDeal(); render();
+    return true;
   }
 
   function save() {
     try {
       localStorage.setItem(LS_GROUP, JSON.stringify({ n: S.n, names: S.names, comp: S.comp, custom: S.custom }));
       if (S.stage === "setup") localStorage.removeItem(LS_DEAL);
-      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex }));
+      else localStorage.setItem(LS_DEAL, JSON.stringify({ players: S.players, dealIndex: S.dealIndex + (S.revealed && isTheirTurn() ? 1 : 0) }));
     } catch (e) { /* private mode — the tool still works for this visit */ }
+    seen = saved();
   }
 
   // ── helpers ──────────────────────────────────────────────────────────────────────────────
@@ -230,7 +254,7 @@
     var chips = "";
     for (var i = 0; i < S.n; i++) {
       chips += '<span class="rt-chip"><input data-name="' + i + '" dir="auto" value="' + esc(S.names[i] || "") +
-        '" placeholder="Player ' + (i + 1) + '" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Player ' + (i + 1) + ' name"></span>';
+        '" placeholder="Player ' + (i + 1) + '" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="' + (i + 1 < S.n ? "next" : "done") + '" aria-label="Player ' + (i + 1) + ' name"></span>';
     }
 
     var summary = errs.length
@@ -243,6 +267,7 @@
       '<div class="rt-stepper"><button type="button" id="rt-minus" aria-label="fewer players">−</button>' +
       '<div><small>Players</small><b>' + S.n + "</b></div>" +
       '<button type="button" id="rt-plus" aria-label="more players">+</button><span class="rt-range">' + D.MIN + "–" + D.MAX + "</span></div>" +
+      '<p class="rt-hint">Count only the people playing. Whoever runs the game does not get a card.</p>' +
       '<p class="rt-label">Names — optional</p><div class="rt-chips">' + chips + "</div>" +
       '<p class="rt-label">The deal for ' + S.n + " · " + kind + '</p><div class="rt-comp">' + pills + "</div>" +
       '<ul class="rt-warn">' + summary + "</ul>" +
@@ -258,12 +283,25 @@
     var names = [];
     for (var i = 0; i < S.n; i++) names.push(nameAt(i));
     S.players = D.deal(names, S.comp, roles());
-    S.dealIndex = 0; S.revealed = false; S.allShown = false;
-    S.stage = "deal";
+    S.dealIndex = 0; S.stage = "deal";
+    calm();
     render();
   }
 
+  function toSetup() {
+    S.stage = "setup"; S.players = null; S.dealIndex = 0;
+    calm();
+    render();
+  }
+
+  /** Close whatever was open: a card, the whole deal, a question. */
+  function calm() {
+    clearHide();
+    S.revealed = false; S.allShown = false; S.resume = false; S.confirm = null; S.again = null;
+  }
+
   function clearHide() { if (hideTimer) { clearInterval(hideTimer); hideTimer = null; } }
+  function leftText() { return "hides in " + hideLeft + "s"; }
 
   function reveal() {
     S.revealed = true; hideLeft = HIDE_AFTER;
@@ -271,73 +309,115 @@
     hideTimer = setInterval(function () {
       hideLeft -= 1;
       var el = document.getElementById("rt-countdown");
-      if (el) el.textContent = "hides in " + hideLeft + "s";
-      if (hideLeft <= 0) hideAndPass();
+      if (el) el.textContent = leftText();
+      if (hideLeft <= 0) closeCard();
     }, 1000);
     render();
   }
 
-  function hideAndPass() {
+  /** Is the card on screen this player's turn in the deal, rather than a second look? A turn is used
+   *  up by opening the card, and is saved that way, in case the phone kills the page meanwhile. */
+  function isTheirTurn() { return S.again === null; }
+
+  /** A card closes once, whether its owner closed it, the time ran out or the phone was locked.
+   *  The screen then belongs to the next player, and nothing on it leads back. */
+  function closeCard() {
     clearHide();
     S.revealed = false;
-    S.dealIndex += 1;
+    if (isTheirTurn()) S.dealIndex += 1;
+    S.again = null;
     render();
   }
 
+  function dealDone() { return S.dealIndex >= S.players.length; }
+
   function viewDeal() {
-    var i = S.dealIndex, n = S.players.length;
+    if (S.confirm) return viewConfirm();
+    if (S.resume) return viewResume();
     if (S.allShown) return viewAllRoles();
 
-    var dots = '<div class="rt-dots">' + S.players.map(function (_, k) {
+    var i = S.dealIndex, n = S.players.length;
+    var again = S.again !== null;
+    var dots = again ? "" : '<div class="rt-dots">' + S.players.map(function (_, k) {
       return '<i class="' + (k < i ? "done" : k === i ? "on" : "") + '"></i>';
     }).join("") + "</div>";
 
-    if (i >= n) {
-      return '<div class="rt-stage"><span class="rt-step">2 · Dealt</span></div>' + dots +
-        '<div class="rt-cover"><div class="rt-who">Everyone has their role</div>' +
-        '<p class="rt-hint">Hand the phone to whoever is running the game. They can see the whole deal below.</p></div>' +
-        '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-redeal">Deal again</button></div>' +
-        '<div class="actions"><button type="button" class="btn btn-ghost" id="rt-setup">Back to setup</button></div>' + narratorOnly();
-    }
+    if (!again && dealDone()) return viewDealt(dots);
 
-    var p = S.players[i];
-    var next = i + 1 < n ? S.players[i + 1].name : null;
-    var head = '<div class="rt-stage"><span class="rt-step">2 · Deal · ' + (i + 1) + " of " + n + "</span>" +
-      (S.revealed ? '<span class="rt-step" id="rt-countdown">hides in ' + hideLeft + "s</span>" : "") + "</div>" + dots;
+    var p = S.players[again ? S.again : i];
+    var next = !again && i + 1 < n ? S.players[i + 1].name : null;
+    var head = '<div class="rt-stage"><span class="rt-step">' + (again ? "One more look" : "2 · Deal · " + (i + 1) + " of " + n) + "</span>" +
+      (S.revealed ? '<span class="rt-step" id="rt-countdown" aria-live="off">' + leftText() + "</span>" : "") + "</div>" + dots;
 
     if (!S.revealed) {
       return head +
         '<div class="rt-cover"><p class="rt-hint">Hand the phone to</p><div class="rt-who">' + txt(p.name) + "</div>" +
         '<p class="rt-hint">Nobody else should be able to see the screen.</p>' +
         '<button type="button" class="btn btn-primary rt-big" id="rt-reveal">I’m ' + txt(p.name) + " — show me</button></div>" +
-        (i > 0 ? '<p class="rt-alt"><button type="button" class="rt-link" id="rt-back">Not ' + txt(p.name) + "? Go back one</button></p>" : "") +
-        narratorOnly();
+        (again
+          ? '<p class="rt-alt"><button type="button" class="rt-link" id="rt-again-cancel">Cancel</button></p>'
+          : (i > 0 ? '<p class="rt-hint rt-alt">Did somebody miss their card? The narrator can show it to them again at the end.</p>' : "") +
+            '<p class="rt-alt"><button type="button" class="rt-link" data-ask="stop">Stop this deal</button></p>');
     }
 
+    return head + viewCard(p) +
+      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-hide">' +
+      (again ? "Hide it" : next ? "Hide, and pass to " + txt(next) : "Hide — everyone has seen theirs") + "</button></div>" +
+      '<p class="rt-alt"><button type="button" class="rt-link" id="rt-more">Keep it open longer</button></p>';
+  }
+
+  function viewCard(p) {
     var c = p.card;
     var mates = D.teammates(S.players, p);
-    return head +
-      '<div class="rt-card" style="border-color:' + c.color + '55;background:' + c.color + '1a">' +
+    return '<div class="rt-card" style="border-color:' + c.color + '55;background:' + c.color + '1a">' +
       '<div class="rt-card-ic" style="background:' + c.color + '">' + txt(c.icon) + "</div>" +
       '<div class="rt-card-nm">' + txt(c.name) + "</div>" +
       (c.blurb ? '<div class="rt-card-ds" dir="auto">' + esc(c.blurb) + "</div>" : "") +
       '<div class="rt-card-team rt-side-' + c.side + '">' + D.SIDE_NAMES[c.side] + "</div>" +
       (mates.length ? '<div class="rt-mates">Your team: <b>' + mates.map(function (q) { return txt(q.name); }).join("</b>, <b>") + "</b></div>" : "") +
-      "</div>" +
-      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-hide">' +
-      (next ? "Hide, and pass to " + txt(next) : "Hide — everyone has seen theirs") + "</button></div>";
+      "</div>";
   }
 
-  function narratorOnly() {
-    return '<p class="rt-alt"><button type="button" class="rt-link rt-hold" id="rt-showall">Narrator only: press and hold to see the whole deal</button></p>';
+  function viewDealt(dots) {
+    return '<div class="rt-stage"><span class="rt-step">2 · Dealt</span></div>' + dots +
+      '<div class="rt-cover"><div class="rt-who">Everyone has their role</div>' +
+      '<p class="rt-hint">Hand the phone to whoever is running the game. The next screen shows every role.</p>' +
+      '<button type="button" class="btn btn-primary rt-big rt-hold" id="rt-showall">Narrator: press and hold</button></div>' +
+      '<div class="actions rt-main rt-two"><button type="button" class="btn btn-ghost" data-ask="redeal">Deal again</button>' +
+      '<button type="button" class="btn btn-ghost" data-ask="setup">Back to setup</button></div>';
+  }
+
+  function viewResume() {
+    var i = S.dealIndex, n = S.players.length;
+    return '<div class="rt-stage"><span class="rt-step">2 · Deal</span></div>' +
+      '<div class="rt-cover"><div class="rt-who">This deal is not finished</div>' +
+      '<p class="rt-hint">' + (i ? i + " of " + n + " players have seen their card." : "Nobody has seen their card yet.") +
+      " Next is " + txt(S.players[i].name) + ".</p></div>" +
+      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-continue">Continue the deal</button>' +
+      '<button type="button" class="btn btn-ghost" data-ask="stop">Start over</button></div>';
+  }
+
+  var ASK = {
+    redeal: { q: "Deal new cards?", yes: "Erase, and deal again" },
+    setup: { q: "Go back to setup?", yes: "Erase, and go to setup" },
+    stop: { q: "Stop this deal?", yes: "Erase, and go to setup" },
+  };
+  function viewConfirm() {
+    var a = ASK[S.confirm];
+    return '<div class="rt-cover" role="alertdialog" aria-labelledby="rt-ask-q" aria-describedby="rt-ask-d">' +
+      '<div class="rt-who" id="rt-ask-q">' + a.q + "</div>" +
+      '<p class="rt-hint" id="rt-ask-d">This erases the roles already dealt to ' + S.players.length + " players. It cannot be undone. Your names and your roles stay.</p></div>" +
+      '<div class="actions rt-main"><button type="button" class="btn btn-primary rt-big" id="rt-ask-no">Keep this deal</button>' +
+      '<button type="button" class="btn btn-ghost rt-danger" id="rt-ask-yes">' + a.yes + "</button></div>";
   }
 
   function viewAllRoles() {
-    var rows = S.players.map(function (p) {
-      return "<li><span>" + txt(p.name) + "</span>" + pill(p.card, 1) + "</li>";
+    var rows = S.players.map(function (p, i) {
+      return "<li><span>" + txt(p.name) + '</span><span class="rt-list-r">' + pill(p.card, 1) +
+        '<button type="button" class="rt-link" data-again="' + i + '" aria-label="Show ' + esc(p.name) + ' their card again">Show card</button></span></li>';
     }).join("");
     return '<div class="rt-stage"><span class="rt-step">Narrator only</span></div>' +
-      '<p class="rt-hint">The whole deal. Do not show this to the table.</p><ul class="rt-list">' + rows + "</ul>" +
+      '<p class="rt-hint">The whole deal. Do not show this to the table. If a player forgets their role, “Show card” covers this list and shows them only their own.</p><ul class="rt-list">' + rows + "</ul>" +
       '<div class="actions rt-main"><button type="button" class="btn btn-primary" id="rt-hideall">Hide it</button></div>';
   }
 
@@ -349,12 +429,16 @@
     save();
     // Bring the tool to the top of the viewport on every deal step, clear of the sticky nav.
     if (S.stage !== "setup") root.scrollIntoView({ block: "start" });
+    // A question starts on its safe answer.
+    var safe = document.getElementById("rt-ask-no");
+    if (safe) safe.focus({ preventScroll: true });
   }
 
   root.addEventListener("click", function (ev) {
     var t = ev.target.closest("button");
     if (!t) return;
     var id = t.id, d = t.dataset;
+    if (catchUp()) return;
 
     // setup
     if (id === "rt-minus") return setCount(S.n - 1);
@@ -381,12 +465,43 @@
 
     // deal
     if (id === "rt-reveal") return reveal();
-    if (id === "rt-hide") return hideAndPass();
-    if (id === "rt-back") { S.dealIndex = Math.max(0, S.dealIndex - 1); return render(); }
+    if (id === "rt-hide") return closeCard();
+    if (id === "rt-more") {
+      hideLeft += HIDE_AFTER;
+      document.getElementById("rt-countdown").textContent = leftText();
+      return;
+    }
+    if (id === "rt-continue") { S.resume = false; return render(); }
     if (id === "rt-hideall") { S.allShown = false; return render(); }
-    if (id === "rt-redeal") return startDeal();
-    if (id === "rt-setup") { clearHide(); S.stage = "setup"; S.players = null; return render(); }
+    if (d.again) { S.allShown = false; S.again = Number(d.again); return render(); }
+    if (id === "rt-again-cancel") { S.again = null; return render(); }
+
+    // Everything that erases a deal goes through one question first.
+    if (d.ask) { S.confirm = d.ask; return render(); }
+    if (id === "rt-ask-no") { S.confirm = null; return render(); }
+    if (id === "rt-ask-yes") return S.confirm === "redeal" ? startDeal() : toSetup();
   });
+
+  // Enter moves to the next name, as the keyboard's own button says it will.
+  root.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    if (ev.key !== "Enter" || ev.isComposing || t.dataset.name == null) return;
+    ev.preventDefault();
+    var next = root.querySelector('[data-name="' + (Number(t.dataset.name) + 1) + '"]');
+    if (next) next.focus(); else t.blur();
+  });
+
+  // A phone that is locked or switched to another app stops its timers, so an open card would
+  // still be there for whoever picks it up. Close it as soon as the page is out of sight.
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) { catchUp(); return; }
+    if (S.stage !== "deal") return;
+    if (S.revealed) closeCard();
+    else if (S.allShown) { S.allShown = false; render(); }
+  });
+
+  window.addEventListener("storage", catchUp);
+  window.addEventListener("pageshow", catchUp);
 
   root.addEventListener("change", function (ev) {
     if (ev.target.id === "rt-e-team" && S.draft) S.draft.knowsTeam = ev.target.checked;
@@ -395,18 +510,18 @@
   // Typing never re-renders, so the field keeps its focus and the caret stays put.
   root.addEventListener("input", function (ev) {
     var t = ev.target;
+    if (catchUp()) return;
     if (t.dataset.name != null) { S.names[Number(t.dataset.name)] = t.value; save(); }
     if (t.dataset.draft && S.draft) { S.draft[t.dataset.draft] = t.value; t.removeAttribute("aria-invalid"); }
   });
 
   // The whole-deal view is for the narrator only, so it takes a deliberate press-and-hold rather
-  // than a tap that a passing thumb could land on.
+  // than a tap that a passing thumb could land on. Space or Enter can be held down instead.
   function holdStart(ev) {
     var t = ev.target.closest("#rt-showall");
-    if (!t) return;
-    ev.preventDefault();
+    if (!t || pressTimer) return;
     t.classList.add("holding");
-    pressTimer = setTimeout(function () { S.allShown = true; render(); }, 900);
+    pressTimer = setTimeout(function () { pressTimer = null; if (catchUp()) return; S.allShown = true; render(); }, 900);
   }
   function holdEnd() {
     if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
@@ -416,7 +531,12 @@
   root.addEventListener("pointerdown", holdStart);
   root.addEventListener("pointerup", holdEnd);
   root.addEventListener("pointercancel", holdEnd);
-  root.addEventListener("pointerleave", holdEnd, true);
+  // Sliding off the button lets go of it; the pointer leaving something else does not.
+  root.addEventListener("pointerleave", function (ev) { if (ev.target.id === "rt-showall" && ev.buttons) holdEnd(); }, true);
+  root.addEventListener("keydown", function (ev) { if (ev.key === " " || ev.key === "Enter") holdStart(ev); });
+  root.addEventListener("keyup", holdEnd);
+  // A long press must not open the phone's own menu over the button.
+  root.addEventListener("contextmenu", function (ev) { if (ev.target.closest("#rt-showall")) ev.preventDefault(); });
 
   load();
   render();

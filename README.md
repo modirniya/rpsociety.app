@@ -20,6 +20,15 @@ That produces 26 pages, `sitemap.xml` and `robots.txt`. There is no build depend
 Python standard library, and no framework — the site is a few dozen static documents, which is the
 cheapest way to keep it fast and crawlable.
 
+### Tests
+
+```bash
+node --test site/test_deck.js       # the deck: roles, make-up, shuffle, teammates
+node --test site/test_screens.js    # the role generator's screens; needs Playwright with Chromium
+node --test site/test_hard.js       # two tabs, killed pages, bad networks, old saved data, random tapping
+node --test site/test_site.js       # every page: links, deals, what it loads, phone to desktop
+```
+
 ### What is where
 
 | Path | Holds |
