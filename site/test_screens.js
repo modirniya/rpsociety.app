@@ -166,6 +166,48 @@ test("Enter moves to the next name, and no text box makes an iPhone zoom", async
   assert.equal(small, 0);
 });
 
+test("from the home page to a dealt game without the menu", async () => {
+  const page = await phone();
+  await page.goto(base + "/");
+  await page.click('main a:text-is("Deal roles")');
+  await page.waitForSelector("#rt-deal"); await startDeal(page); await passAll(page);
+  assert.match(await text(page), /Everyone has their role/);
+});
+
+test("every setup page opens the dealer at its own size, with exactly the roles it lists", async () => {
+  const page = await phone();
+  for (let n = 5; n <= 12; n++) {
+    await page.goto(`${base}/setups/${n}-players/`);
+    const listed = await page.$$eval(".card li", (els) => els.map((el) => el.textContent));
+    await page.click('main a:text-is("Deal these roles")');
+    await page.waitForSelector("#rt-deal");
+    assert.equal(await page.locator(".rt-stepper b").innerText(), String(n));
+    const pills = (await page.locator(".rt-comp").innerText()).replace(/ ×\d+/g, "").split(/\s*\n\s*/);
+    assert.deepEqual(new Set(pills), new Set([...listed, "Citizen"]), `${n} players`);
+    assert.ok(!page.url().includes("?"), "a reload does not set the size again");
+  }
+});
+
+test("a link to a size keeps the group's own table one tap away, and never touches a deal", async () => {
+  const page = await phone();
+  await open(page);
+  await page.fill('[data-name="0"]', "Ava");
+  await page.click("#rt-roles"); await page.click('[data-bump="mayor:1"]'); await page.click('[data-bump="citizen:-1"]');
+  await page.click("#rt-plus");
+  await open(page, TOOL + "?players=6");
+  assert.equal(await page.locator(".rt-stepper b").innerText(), "6");
+  assert.equal(await page.inputValue('[data-name="0"]'), "Ava");
+  await page.click("#rt-before");
+  assert.equal(await page.locator(".rt-stepper b").innerText(), "9");
+  assert.match(await page.locator(".rt-comp").innerText(), /Mayor/);
+  await startDeal(page);
+  const before = await stored(page);
+  await open(page, TOOL + "?players=6");
+  assert.deepEqual(await stored(page), before);
+  await open(page, TOOL + "?players=99");
+  assert.deepEqual(await stored(page), before);
+});
+
 test("no page is wider than a phone, and no table scrolls sideways on one", async () => {
   const page = await phone({ width: 360 });
   for (const url of ["/", "/setups/", "/setups/8-players/", "/setups/12-players/", "/how-to-play/", "/game-nights/", TOOL]) {

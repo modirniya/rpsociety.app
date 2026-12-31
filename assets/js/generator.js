@@ -31,6 +31,7 @@
     players: null, dealIndex: 0, revealed: false, allShown: false,
     resume: false,             // a half-finished deal was found on opening the page
     confirm: null,             // a question waiting for an answer: "redeal" | "setup" | "stop"
+    before: null,              // the group's own table, set aside by a "Deal these roles" link
     again: null,               // after the deal, the one player being shown their card again
   };
   var hideTimer = null, hideLeft = 0, pressTimer = null;
@@ -64,6 +65,22 @@
     if (S.comp) S.comp = D.prune(S.comp, roles());
     if (!S.comp || !D.total(S.comp) || D.total(S.comp) > D.MAX) S.comp = D.suggested(S.n);
     S.names = sizeNames(S.n);
+    if (S.stage === "setup") askedFor();
+  }
+
+  /** "Deal these roles" on a setup page opens the tool at that size (?players=8), with the game's
+   *  own deal. The group's names stay, and so does the table they had, one tap away. A deal in
+   *  progress is never touched, nor is what "Deal again" deals: the new size waits, in the address,
+   *  until the tool is back in setup. */
+  function askedFor() {
+    var m = /[?&]players=(\d{1,2})(?:&|$)/.exec(location.search);
+    if (!m) return;
+    try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* fine */ }
+    var n = Number(m[1]);
+    if (n < D.MIN || n > D.MAX) return;
+    var custom = !D.isStandard(S.comp, S.n) && !isSuggested();
+    if (custom) S.before = { n: S.n, names: S.names, comp: S.comp };
+    S.n = n; S.names = sizeNames(n); S.comp = D.suggested(n);
   }
 
   /** The deal in progress, if this browser has one. */
@@ -85,7 +102,9 @@
   function saved() { try { return localStorage.getItem(LS_DEAL); } catch (e) { return seen; } }
   function catchUp() {
     if (saved() === seen) return false;
-    calm(); loadDeal(); render();
+    calm(); loadDeal();
+    if (S.stage === "setup") askedFor();
+    render();
     return true;
   }
 
@@ -264,6 +283,7 @@
         }).join(" · ") + "</li>";
 
     return '<div class="rt-stage"><span class="rt-step">1 · Set up the table</span></div>' +
+      (S.before ? '<p class="rt-note">Set to the deal for ' + S.n + '. <button type="button" class="rt-link" id="rt-before">Use my last table instead (' + S.before.n + " players)</button></p>" : "") +
       '<div class="rt-stepper"><button type="button" id="rt-minus" aria-label="fewer players">−</button>' +
       '<div><small>Players</small><b>' + S.n + "</b></div>" +
       '<button type="button" id="rt-plus" aria-label="more players">+</button><span class="rt-range">' + D.MIN + "–" + D.MAX + "</span></div>" +
@@ -283,7 +303,7 @@
     var names = [];
     for (var i = 0; i < S.n; i++) names.push(nameAt(i));
     S.players = D.deal(names, S.comp, roles());
-    S.dealIndex = 0; S.stage = "deal";
+    S.dealIndex = 0; S.stage = "deal"; S.before = null;
     calm();
     render();
   }
@@ -291,6 +311,7 @@
   function toSetup() {
     S.stage = "setup"; S.players = null; S.dealIndex = 0;
     calm();
+    askedFor();
     render();
   }
 
@@ -441,6 +462,10 @@
     if (catchUp()) return;
 
     // setup
+    if (id === "rt-before") {
+      S.n = S.before.n; S.names = S.before.names; S.comp = S.before.comp; S.before = null;
+      return render();
+    }
     if (id === "rt-minus") return setCount(S.n - 1);
     if (id === "rt-plus") return setCount(S.n + 1);
     if (id === "rt-roles") { S.rolesOpen = !S.rolesOpen; S.editing = null; S.draft = null; return render(); }
